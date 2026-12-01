@@ -1,28 +1,28 @@
 
 DROP TABLE IF EXISTS
-    SUPPLIER, ROLE, STAFF, PURCHASEORDER, CATEGORY, ITEM, PURCHASEORDERLINE, 
-    INVENTORY, LOT, TRANSFER, REMOVAL, REMOVALLINE, TRANSFERLINE, PARLEVEL
+    SUPPLIER, ROLE, STAFF, PURCHASEORDER, CATEGORY, ITEM, PURCHASEORDERLINE,
+    LOT, INVENTORY, TRANSFER, TRANSFERLINE, PARLEVEL
 CASCADE;
 CREATE TABLE SUPPLIER
 (
-  supplier_id INT NOT NULL,
-  name INT NOT NULL,
-  supplier_phone INT NOT NULL,
-  supplier_email INT NOT NULL,
+  supplier_id INT NOT NULL UNIQUE,
+  name VARCHAR(100) NOT NULL UNIQUE,
+  supplier_phone VARCHAR(20) NOT NULL UNIQUE,
+  supplier_email VARCHAR(100) NOT NULL UNIQUE,
   PRIMARY KEY (supplier_id)
 );
 
 CREATE TABLE ROLE
 (
-  role_id INT NOT NULL,
-  name INT NOT NULL,
+  role_id INT NOT NULL UNIQUE,
+  name VARCHAR(50) NOT NULL UNIQUE,
   PRIMARY KEY (role_id)
 );
 
 CREATE TABLE STAFF
 (
-  staff_id INT NOT NULL,
-  name INT NOT NULL,
+  staff_id INT NOT NULL UNIQUE,
+  name VARCHAR(100) NOT NULL ,
   role_id INT NOT NULL,
   PRIMARY KEY (staff_id),
   FOREIGN KEY (role_id) REFERENCES ROLE(role_id)
@@ -30,35 +30,34 @@ CREATE TABLE STAFF
 
 CREATE TABLE PURCHASEORDER
 (
-  po_id INT NOT NULL,
-  order_date INT NOT NULL,
-  expected_date INT NOT NULL,
-  received_date INT NOT NULL,
-  status INT NOT NULL,
+  po_id INT NOT NULL UNIQUE,
+  order_date DATE NOT NULL,
+  expected_date DATE NOT NULL,
+  received_date DATE,
+  status VARCHAR(20) NOT NULL CHECK (status IN ('pending', 'received', 'cancelled')),
   supplier_id INT NOT NULL,
   staff_id INT NOT NULL,
   PRIMARY KEY (po_id),
   FOREIGN KEY (supplier_id) REFERENCES SUPPLIER(supplier_id),
-  FOREIGN KEY (staff_id) REFERENCES STAFF(staff_id)
+  FOREIGN KEY (staff_id) REFERENCES STAFF(staff_id),
+  CHECK (status <> 'received' OR received_date IS NOT NULL)
 );
 
 CREATE TABLE CATEGORY
 (
-  category_id INT NOT NULL,
-  category_name INT NOT NULL,
+  category_id INT NOT NULL UNIQUE,
+  category_name VARCHAR(50) NOT NULL UNIQUE,
   PRIMARY KEY (category_id)
 );
 
 CREATE TABLE ITEM
 (
-  item_id INT NOT NULL,
-  name INT NOT NULL,
-  unit INT NOT NULL,
-  is_perishable INT NOT NULL,
-  ndc_code INT NOT NULL,
-  strength INT NOT NULL,
-  unit_cost INT NOT NULL,
-  description INT NOT NULL,
+  item_id INT NOT NULL UNIQUE,
+  name VARCHAR(100) NOT NULL,
+  unit VARCHAR(20) NOT NULL,
+  is_perishable BOOLEAN NOT NULL,
+  unit_cost NUMERIC(10, 2) NOT NULL CHECK (unit_cost >= 0),
+  description TEXT NOT NULL,
   category_id INT NOT NULL,
   supplier_id INT NOT NULL,
   PRIMARY KEY (item_id),
@@ -68,7 +67,7 @@ CREATE TABLE ITEM
 
 CREATE TABLE PURCHASEORDERLINE
 (
-  quantity_ordered INT NOT NULL,
+  quantity_ordered INT NOT NULL CHECK (quantity_ordered > 0),
   po_id INT NOT NULL,
   item_id INT NOT NULL,
   PRIMARY KEY (po_id, item_id),
@@ -76,22 +75,13 @@ CREATE TABLE PURCHASEORDERLINE
   FOREIGN KEY (item_id) REFERENCES ITEM(item_id)
 );
 
-CREATE TABLE INVENTORY
-(
-  location_id INT NOT NULL,
-  name INT NOT NULL,
-  location_type INT NOT NULL,
-  quantity INT NOT NULL,
-  PRIMARY KEY (location_id)
-);
-
 CREATE TABLE LOT
 (
-  lot_id INT NOT NULL,
-  lot_number INT NOT NULL,
-  exp_date INT NOT NULL,
-  quantity_received INT NOT NULL,
-  unit_cost INT NOT NULL,
+  lot_id INT NOT NULL UNIQUE,
+  lot_number VARCHAR(30) NOT NULL UNIQUE,
+  exp_date DATE NOT NULL,
+  quantity_received INT NOT NULL CHECK (quantity_received > 0),
+  unit_cost NUMERIC(10, 2) NOT NULL CHECK (unit_cost >= 0),
   item_id INT NOT NULL,
   po_id INT NOT NULL,
   PRIMARY KEY (lot_id),
@@ -99,56 +89,48 @@ CREATE TABLE LOT
   FOREIGN KEY (po_id) REFERENCES PURCHASEORDER(po_id)
 );
 
-CREATE TABLE TRANSFER
+
+CREATE TABLE INVENTORY
 (
-  restocked_at INT NOT NULL,
-  restock_id INT NOT NULL,
-  staff_id INT NOT NULL,
-  location_id INT NOT NULL,
-  PRIMARY KEY (restock_id),
-  FOREIGN KEY (staff_id) REFERENCES STAFF(staff_id),
-  FOREIGN KEY (location_id) REFERENCES INVENTORY(location_id),
+  location_id INT NOT NULL UNIQUE,
+  name VARCHAR(100) NOT NULL,
+  location_type VARCHAR(30) NOT NULL,
+  quantity INT NOT NULL CHECK (quantity >= 0),
+  lot_id INT NOT NULL,
+  PRIMARY KEY (location_id),
+  FOREIGN KEY (lot_id) REFERENCES LOT(lot_id)
 );
 
-CREATE TABLE REMOVAL
+CREATE TABLE TRANSFER
 (
-  removal_id INT NOT NULL,
-  removed_at INT NOT NULL,
-  reason INT NOT NULL,
+  transfer_id INT NOT NULL UNIQUE,
+  transfer_time TIMESTAMP NOT NULL,
+  transfer_type VARCHAR(10) NOT NULL CHECK (transfer_type IN ('remove', 'restock')),
   staff_id INT NOT NULL,
   location_id INT NOT NULL,
-  PRIMARY KEY (removal_id),
+  PRIMARY KEY (transfer_id),
   FOREIGN KEY (staff_id) REFERENCES STAFF(staff_id),
   FOREIGN KEY (location_id) REFERENCES INVENTORY(location_id)
 );
 
-CREATE TABLE REMOVALLINE
-(
-  quantity INT NOT NULL,
-  removal_id INT NOT NULL,
-  lot_id INT NOT NULL,
-  PRIMARY KEY (removal_id, lot_id),
-  FOREIGN KEY (removal_id) REFERENCES REMOVAL(removal_id),
-  FOREIGN KEY (lot_id) REFERENCES LOT(lot_id)
-);
-
 CREATE TABLE TRANSFERLINE
 (
-  quantity INT NOT NULL,
-  restock_id INT NOT NULL,
+  quantity INT NOT NULL CHECK (quantity > 0),
+  transfer_id INT NOT NULL,
   lot_id INT NOT NULL,
-  PRIMARY KEY (restock_id, lot_id),
-  FOREIGN KEY (restock_id) REFERENCES TRANSFER(restock_id),
+  PRIMARY KEY (transfer_id, lot_id),
+  FOREIGN KEY (transfer_id) REFERENCES TRANSFER(transfer_id),
   FOREIGN KEY (lot_id) REFERENCES LOT(lot_id)
 );
 
 CREATE TABLE PARLEVEL
 (
-  min_lvl INT NOT NULL,
+  min_lvl INT NOT NULL CHECK (min_lvl >= 0),
   target_lvl INT NOT NULL,
   item_id INT NOT NULL,
   location_id INT NOT NULL,
   PRIMARY KEY (item_id, location_id),
   FOREIGN KEY (item_id) REFERENCES ITEM(item_id),
-  FOREIGN KEY (location_id) REFERENCES INVENTORY(location_id)
+  FOREIGN KEY (location_id) REFERENCES INVENTORY(location_id),
+  CHECK (target_lvl >= min_lvl)
 );
