@@ -1,4 +1,4 @@
-===== PART 1: the sample data loaded =====
+PART 1: the sample data loaded
 Every table should have rows.
     table_name     | rows 
 -------------------+------
@@ -7,8 +7,8 @@ Every table should have rows.
  role              |    3
  staff             |    5
  item              |   18
- purchaseorder     |    5
- purchaseorderline |   21
+ purchaseorder     |    8
+ purchaseorderline |   24
  lot               |   21
  location          |    5
  inventory         |   38
@@ -18,85 +18,85 @@ Every table should have rows.
 (13 rows)
 
 
-===== PART 2: things the database must refuse (18 ERRORs expected) =====
+PART 2: things the database must refuse (18 ERRORs expected)
 
 T1. Inventory quantity cannot go below zero
-psql:tests.sql:34: ERROR:  new row for relation "inventory" violates check constraint "inventory_quantity_check"
+psql:tests.sql:33: ERROR:  new row for relation "inventory" violates check constraint "inventory_quantity_check"
 DETAIL:  Failing row contains (5, 12, -32).
 
 T2. A transfer must be either a remove or a restock
-psql:tests.sql:39: ERROR:  new row for relation "transfer" violates check constraint "transfer_transfer_type_check"
-DETAIL:  Failing row contains (100, 2026-12-01 16:31:48.76409, borrowed, 3, 2).
+psql:tests.sql:38: ERROR:  new row for relation "transfer" violates check constraint "transfer_transfer_type_check"
+DETAIL:  Failing row contains (100, 2026-12-01 20:10:40.796884, borrowed, 3, 2).
 
 T3. An item must have a name
-psql:tests.sql:44: ERROR:  null value in column "name" violates not-null constraint
+psql:tests.sql:43: ERROR:  null value in column "name" violates not-null constraint
 DETAIL:  Failing row contains (100, null, each, t, 0.10, No name, 1, 1).
 
 T4. A lot must be for an item that exists
-psql:tests.sql:50: ERROR:  insert or update on table "lot" violates foreign key constraint "lot_item_id_fkey"
+psql:tests.sql:49: ERROR:  insert or update on table "lot" violates foreign key constraint "lot_item_id_fkey"
 DETAIL:  Key (item_id)=(999) is not present in table "item".
 
 T5. An item cannot have a negative cost
-psql:tests.sql:55: ERROR:  new row for relation "item" violates check constraint "item_unit_cost_check"
+psql:tests.sql:54: ERROR:  new row for relation "item" violates check constraint "item_unit_cost_check"
 DETAIL:  Failing row contains (101, Large Gloves, box, f, -8.75, Exam gloves, 7, 3).
 
 T6. An item still in use cannot be deleted
-psql:tests.sql:60: ERROR:  update or delete on table "item" violates foreign key constraint "purchaseorderline_item_id_fkey" on table "purchaseorderline"
+psql:tests.sql:59: ERROR:  update or delete on table "item" violates foreign key constraint "purchaseorderline_item_id_fkey" on table "purchaseorderline"
 DETAIL:  Key (item_id)=(1) is still referenced from table "purchaseorderline".
 
 T7. A transfer must go to a location that exists
-psql:tests.sql:66: ERROR:  insert or update on table "transfer" violates foreign key constraint "transfer_location_id_fkey"
+psql:tests.sql:65: ERROR:  insert or update on table "transfer" violates foreign key constraint "transfer_location_id_fkey"
 DETAIL:  Key (location_id)=(999) is not present in table "location".
 
 T8. A target level cannot be below the minimum level
-psql:tests.sql:71: ERROR:  new row for relation "parlevel" violates check constraint "parlevel_check"
+psql:tests.sql:70: ERROR:  new row for relation "parlevel" violates check constraint "parlevel_check"
 DETAIL:  Failing row contains (50, 20, 2, 4).
 
 T9. A transfer line must point to a lot that exists
-psql:tests.sql:77: ERROR:  insert or update on table "transferline" violates foreign key constraint "transferline_lot_id_fkey"
+psql:tests.sql:76: ERROR:  insert or update on table "transferline" violates foreign key constraint "transferline_lot_id_fkey"
 DETAIL:  Key (lot_id)=(999) is not present in table "lot".
 
 T10. A transfer line must belong to a transfer that exists
-psql:tests.sql:83: ERROR:  insert or update on table "transferline" violates foreign key constraint "transferline_transfer_id_fkey"
+psql:tests.sql:82: ERROR:  insert or update on table "transferline" violates foreign key constraint "transferline_transfer_id_fkey"
 DETAIL:  Key (transfer_id)=(999) is not present in table "transfer".
 
 T11. A received purchase order must keep its received date
-psql:tests.sql:88: ERROR:  new row for relation "purchaseorder" violates check constraint "purchaseorder_check"
+psql:tests.sql:87: ERROR:  new row for relation "purchaseorder" violates check constraint "purchaseorder_check"
 DETAIL:  Failing row contains (1, 2026-08-03, 2026-08-10, null, received, 1, 5).
 
 T12. Two rows cannot share a primary key
-psql:tests.sql:93: ERROR:  duplicate key value violates unique constraint "category_pkey"
+psql:tests.sql:92: ERROR:  duplicate key value violates unique constraint "category_pkey"
 DETAIL:  Key (category_id)=(1) already exists.
 
 T13. A purchase order cannot be expected before it was ordered
-psql:tests.sql:98: ERROR:  new row for relation "purchaseorder" violates check constraint "po_expected_after_order"
+psql:tests.sql:97: ERROR:  new row for relation "purchaseorder" violates check constraint "po_expected_after_order"
 DETAIL:  Failing row contains (1, 2026-08-03, 2026-08-02, 2026-08-09, received, 1, 5).
 
 T14. A purchase order cannot be received before it was ordered
-psql:tests.sql:102: ERROR:  new row for relation "purchaseorder" violates check constraint "po_received_after_order"
+psql:tests.sql:101: ERROR:  new row for relation "purchaseorder" violates check constraint "po_received_after_order"
 DETAIL:  Failing row contains (1, 2026-08-03, 2026-08-10, 2026-08-02, received, 1, 5).
 
 T15. Only a received purchase order can have a received date
-psql:tests.sql:107: ERROR:  new row for relation "purchaseorder" violates check constraint "po_received_date_only_if_received"
+psql:tests.sql:106: ERROR:  new row for relation "purchaseorder" violates check constraint "po_received_date_only_if_received"
 DETAIL:  Failing row contains (1, 2026-08-03, 2026-08-10, 2026-08-09, cancelled, 1, 5).
 
 T16. A lot must be for an item ordered on its purchase order
-psql:tests.sql:113: ERROR:  insert or update on table "lot" violates foreign key constraint "lot_item_on_po"
+psql:tests.sql:112: ERROR:  insert or update on table "lot" violates foreign key constraint "lot_item_on_po"
 DETAIL:  Key (po_id, item_id)=(1, 18) is not present in table "purchaseorderline".
 
 T17. A location type must be central or unit_cabinet
-psql:tests.sql:117: ERROR:  new row for relation "location" violates check constraint "location_type_valid"
+psql:tests.sql:116: ERROR:  new row for relation "location" violates check constraint "location_type_valid"
 DETAIL:  Failing row contains (2, ICU Cabinet, closet).
 
 T18. A name cannot be blank
-psql:tests.sql:122: ERROR:  new row for relation "category" violates check constraint "category_name_not_blank"
+psql:tests.sql:121: ERROR:  new row for relation "category" violates check constraint "category_name_not_blank"
 DETAIL:  Failing row contains (100,    ).
 
-===== Check: nothing above changed the data =====
+Check: nothing above changed the data
 Expect 18 items, 21 lots, 21 transfers, 23 units at the Oncology Cabinet,
-5 received purchase orders and 4 unit cabinets.
+6 received purchase orders and 4 unit cabinets.
  items | lots | received_pos | cabinets | transfers | oncology_qty 
 -------+------+--------------+----------+-----------+--------------
-    18 |   21 |            5 |        4 |        21 |           23
+    18 |   21 |            6 |        4 |        21 |           23
 (1 row)
 

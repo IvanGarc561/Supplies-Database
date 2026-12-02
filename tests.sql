@@ -1,12 +1,11 @@
 
 -- Run after schema.sql and sample.sql:
---     psql -d ucrshsinventory -f tests.sql > test_output.txt 2>&1
 -- Part 1 shows the sample data loaded into every table.
 -- Part 2 tries 18 things the database must REFUSE.
 -- Every INSERT gives an explicit id, so each test fails only for the rule it checks.
 
 
-\echo ===== PART 1: the sample data loaded =====
+\echo  PART 1: the sample data loaded 
 \echo Every table should have rows.
 
 SELECT 'category' AS table_name, COUNT(*) AS rows FROM category
@@ -25,7 +24,7 @@ UNION ALL SELECT 'parlevel',          COUNT(*) FROM parlevel;
 
 
 \echo
-\echo ===== PART 2: things the database must refuse (18 ERRORs expected) =====
+\echo  PART 2: things the database must refuse (18 ERRORs expected) 
 
 \echo
 \echo T1. Inventory quantity cannot go below zero
@@ -122,12 +121,13 @@ UPDATE location LO SET location_type = 'closet' WHERE LO.location_id = 2;
 INSERT INTO category (category_id, category_name) VALUES (100, '   ');
 
 \echo
-\echo ===== Check: nothing above changed the data =====
+\echo Check: nothing above changed the data
 \echo Expect 18 items, 21 lots, 21 transfers, 23 units at the Oncology Cabinet,
-\echo 5 received purchase orders and 4 unit cabinets.
+\echo 6 received purchase orders and 4 unit cabinets.
 SELECT (SELECT COUNT(*) FROM item) AS items,
     (SELECT COUNT(*) FROM lot) AS lots,
     (SELECT COUNT(*) FROM purchaseorder WHERE status = 'received') AS received_pos,
     (SELECT COUNT(*) FROM location WHERE location_type = 'unit_cabinet') AS cabinets,
     (SELECT COUNT(*) FROM transfer) AS transfers,
+-- Sum of inventory after all changes must be 23
     (SELECT SUM(IV.quantity) FROM inventory IV WHERE IV.location_id = 5) AS oncology_qty;

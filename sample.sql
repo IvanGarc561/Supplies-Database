@@ -29,7 +29,7 @@ INSERT INTO staff (staff_id, name, role_id) VALUES
     (4, 'Carlos Rivera',  2),
     (5, 'Helen Brooks',   3);
 
--- Item names are from the clinic supply list. unit_cost is synthetic.
+-- Item names are from the clinic supply list. unit_cost is synthetic it was generated using estimates on UCR Student Health Supplies Bill.
 INSERT INTO item (item_id, name, unit, is_perishable, unit_cost, description, category_id, supplier_id) VALUES
     ( 1, '18g x 1 in',                      'each',    TRUE,   0.42, 'Needle',                   1, 1),
     ( 2, 'Vaginal Speculum - Medium',       'each',    TRUE,   1.85, 'Vaginal speculum, medium', 4, 2),
@@ -56,14 +56,20 @@ INSERT INTO purchaseorder (po_id, order_date, expected_date, received_date, stat
     (2, CURRENT_DATE -  60, CURRENT_DATE -  53, CURRENT_DATE -  53, 'received',  1, 5),   -- on time
     (3, CURRENT_DATE -  90, CURRENT_DATE -  83, CURRENT_DATE -  78, 'received',  2, 5),   -- 5 days LATE
     (4, CURRENT_DATE -  30, CURRENT_DATE -  23, CURRENT_DATE -  25, 'received',  2, 3),   -- early
-    (5, CURRENT_DATE -  45, CURRENT_DATE -  38, CURRENT_DATE -  38, 'received',  3, 5);   -- on time
+    (5, CURRENT_DATE -  45, CURRENT_DATE -  38, CURRENT_DATE -  38, 'received',  3, 5),   -- on time; one line short-shipped
+    (6, CURRENT_DATE -  45, CURRENT_DATE -  38, CURRENT_DATE -  37, 'received',  1, 5),   -- 1 day late
+    (7, CURRENT_DATE -   3, CURRENT_DATE +   4, NULL,               'pending',   2, 3),   -- still open, no lots yet
+    (8, CURRENT_DATE -  40, CURRENT_DATE -  33, NULL,               'cancelled', 3, 5);   -- cancelled, never received
 
 INSERT INTO purchaseorderline (po_id, item_id, quantity_ordered) VALUES
     (1,  1, 500), (1,  3, 600), (1,  8, 400), (1,  9, 300),
     (2,  3, 400), (2,  4, 300), (2,  5, 300), (2, 15, 200),
     (3,  6, 200), (3,  7, 200), (3, 10,  40), (3, 13,  30),
     (4,  2, 200), (4,  7, 200), (4, 12, 120), (4, 14,  10),
-    (5,  1, 300), (5, 11,  60), (5, 16,  50), (5, 17,  40), (5, 18,  60);
+    (5, 11,  60), (5, 16,  60), (5, 17,  40), (5, 18,  60),   -- item 16: 60 ordered, 50 received (partial)
+    (6,  1, 300),
+    (7,  6, 150), (7, 10,  20),
+    (8, 17,  20);
 
 INSERT INTO lot (lot_id, lot_number, exp_date, quantity_received, unit_cost, item_id, po_id) VALUES
     ( 1, 'ND-2411A', CURRENT_DATE + 200, 500,   0.40,  1, 1),
@@ -84,7 +90,7 @@ INSERT INTO lot (lot_id, lot_number, exp_date, quantity_received, unit_cost, ite
     (16, 'SC-4519',  CURRENT_DATE + 330, 200,   0.34,  7, 4),   -- never used
     (17, 'SR-3307',  CURRENT_DATE + 210,  60,   4.00, 11, 5),   -- never used
     (18, 'NW-6120',  CURRENT_DATE + 190,  50,   5.00, 16, 5),   -- never used
-    (19, 'ND-2502B', CURRENT_DATE + 400, 300,   0.41,  1, 5),   -- never used
+    (19, 'ND-2502B', CURRENT_DATE + 400, 300,   0.41,  1, 6),   -- never used
     (20, 'GL-0447',  CURRENT_DATE + 1825,  40,   8.50, 17, 5),   -- gloves: never used
     (21, 'PC-1290',  CURRENT_DATE + 1825,  60,   3.25, 18, 5);   -- pillowcases: never used
 
@@ -125,11 +131,11 @@ INSERT INTO inventory (location_id, lot_id, quantity) VALUES
 INSERT INTO transfer (transfer_id, transfer_time, transfer_type, staff_id, location_id) VALUES
     ( 1, (CURRENT_DATE - 110) + TIME '08:30', 'restock', 3, 2),
     ( 2, (CURRENT_DATE - 108) + TIME '09:10', 'restock', 4, 4),
-    ( 3, (CURRENT_DATE -  55) + TIME '10:00', 'restock', 3, 3),
+    ( 3, (CURRENT_DATE -  52) + TIME '10:00', 'restock', 3, 3),
     ( 4, (CURRENT_DATE -  50) + TIME '08:45', 'restock', 4, 2),
     ( 5, (CURRENT_DATE -  70) + TIME '13:20', 'restock', 3, 5),
     ( 6, (CURRENT_DATE -  25) + TIME '11:05', 'restock', 4, 5),
-    ( 7, (CURRENT_DATE -  28) + TIME '14:40', 'restock', 3, 4),
+    ( 7, (CURRENT_DATE -  24) + TIME '14:40', 'restock', 3, 4),
     ( 8, (CURRENT_DATE -  40) + TIME '09:55', 'restock', 4, 3),
     ( 9, (CURRENT_DATE - 20) + TIME '08:40', 'remove', 1, 2),
     (10, (CURRENT_DATE - 18) + TIME '10:05', 'remove', 1, 2),
