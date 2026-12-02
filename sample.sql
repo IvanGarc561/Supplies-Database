@@ -89,13 +89,35 @@ INSERT INTO lot (lot_id, lot_number, exp_date, quantity_received, unit_cost, ite
     (21, 'PC-1290',  CURRENT_DATE + 1825,  60,   3.25, 18, 5);   -- pillowcases: never used
 
 
--- One row per location; lot_id is a representative lot held there
-INSERT INTO inventory (location_id, name, location_type, quantity, lot_id) VALUES
-    (1, 'Central Pharmacy',  'central',      3402, 19),
-    (2, 'ICU Cabinet',       'unit_cabinet',  240,  1),
-    (3, 'ER Cabinet',        'unit_cabinet',  180,  7),
-    (4, 'Med-Surg Cabinet',  'unit_cabinet',  340,  2),
-    (5, 'Oncology Cabinet',  'unit_cabinet',   23, 12);
+INSERT INTO location (location_id, name, location_type) VALUES
+    (1, 'Central Pharmacy',  'central'),
+    (2, 'ICU Cabinet',       'unit_cabinet'),
+    (3, 'ER Cabinet',        'unit_cabinet'),
+    (4, 'Med-Surg Cabinet',  'unit_cabinet'),
+    (5, 'Oncology Cabinet',  'unit_cabinet');
+
+
+-- One row per lot held at each location; lots with 0 units left are kept.
+-- Cabinets: quantity = restocked - removed.
+-- Central Pharmacy: quantity = received - restocked out to cabinets - removed from central.
+INSERT INTO inventory (location_id, lot_id, quantity) VALUES
+    -- Central Pharmacy: 3402 units
+    (1,  1, 400), (1,  2, 380), (1,  3, 220), (1,  4, 140),
+    (1,  5, 350), (1,  6, 220), (1,  7, 200), (1,  8, 200),
+    (1,  9, 130), (1, 10, 140), (1, 11,  28), (1, 12,  10),
+    (1, 13, 150), (1, 14, 120), (1, 15,   4), (1, 16, 200),
+    (1, 17,  60), (1, 18,  50), (1, 19, 300), (1, 20,  40),
+    (1, 21,  60),
+    -- ICU Cabinet: 240 units
+    (2,  1,  40), (2,  2,   0), (2,  3,  80), (2,  4,  40),
+    (2,  5,  40), (2,  9,  40),
+    -- ER Cabinet: 180 units
+    (3,  6,  80), (3,  7,  80), (3,  9,  10), (3, 11,  10),
+    -- Med-Surg Cabinet: 340 units
+    (4,  2, 140), (4,  3,  80), (4,  4,  70), (4, 10,   0),
+    (4, 13,  50),
+    -- Oncology Cabinet: 23 units
+    (5, 12,  18), (5, 15,   5);
 
 
 -- Transfers. 'restock' = central pharmacy to the receiving location (1-8).
