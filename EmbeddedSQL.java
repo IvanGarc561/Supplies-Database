@@ -20,6 +20,8 @@ import java.sql.SQLException;
 import java.math.BigDecimal;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * This class defines a simple embedded SQL utility class that is designed to
@@ -36,6 +38,20 @@ public class EmbeddedSQL {
 
    // reference to physical database connection.
    private Connection _connection = null;
+
+   // The staff member using the program, set by Login().
+   private int    currentStaffId;
+   private String currentStaffName;
+   private String currentRole;
+
+   // Role names from the ROLE table.
+   static final String ROLE_STUDENT = "Student Assistant";
+   static final String ROLE_MEDICAL_STAFF = "Medical Staff";
+   static final String ROLE_ADMIN   = "Administrator";
+
+   boolean isAdmin()   { return ROLE_ADMIN.equalsIgnoreCase(currentRole); }
+   boolean isStudent() { return ROLE_STUDENT.equalsIgnoreCase(currentRole); }
+   boolean isMedicalStaff() {return ROLE_MEDICAL_STAFF.equalsIgnoreCase(currentRole); }
 
    // handling the keyboard inputs through a BufferedReader
    // This variable can be global for convenience.
@@ -91,8 +107,8 @@ public class EmbeddedSQL {
    }//end executeUpdate
 
    /**
-    * Method to execute a query (SELECT) and print the results to standard out.
-    * Values are passed as parameters for the ? placeholders in the SQL.
+    * Method to execute a query (SELECT) and print the results to standard out
+    * as an aligned table. Values are passed as parameters for the ? placeholders.
     *
     * @return the number of rows returned
     * @throws java.sql.SQLException when failed to execute the query
@@ -102,24 +118,50 @@ public class EmbeddedSQL {
            ResultSet rs = stmt.executeQuery()) {
          ResultSetMetaData rsmd = rs.getMetaData ();
          int numCol = rsmd.getColumnCount ();
-         int rowCount = 0;
 
-         boolean outputHeader = true;
-         while (rs.next()){
-            if(outputHeader){
-               for(int i = 1; i <= numCol; i++)
-                  System.out.print(rsmd.getColumnName(i) + "\t");
-               System.out.println();
-               outputHeader = false;
+         // Read every row first so each column can be padded to its widest value.
+         List<String[]> rows = new ArrayList<>();
+         int[] width = new int[numCol];
+         String[] header = new String[numCol];
+         for (int i = 0; i < numCol; i++) {
+            header[i] = rsmd.getColumnLabel(i + 1);
+            width[i] = header[i].length();
+         }
+         while (rs.next()) {
+            String[] row = new String[numCol];
+            for (int i = 0; i < numCol; i++) {
+               String v = rs.getString(i + 1);
+               row[i] = (v == null) ? "-" : v;
+               width[i] = Math.max(width[i], row[i].length());
             }
-            for (int i=1; i<=numCol; ++i)
-               System.out.print (rs.getString (i) + "\t");
-            System.out.println ();
-            ++rowCount;
-         }//end while
-         return rowCount;
+            rows.add(row);
+         }
+         if (rows.isEmpty()) {
+            System.out.println("\t(no results)");
+            return 0;
+         }
+
+         StringBuilder line = new StringBuilder();
+         for (int i = 0; i < numCol; i++) {
+            if (i > 0) line.append("-+-");
+            for (int k = 0; k < width[i]; k++) line.append('-');
+         }
+         System.out.println(formatRow(header, width));
+         System.out.println(line);
+         for (String[] row : rows)
+            System.out.println(formatRow(row, width));
+         return rows.size();
       }
    }//end executeQuery
+
+   private static String formatRow (String[] cells, int[] width) {
+      StringBuilder sb = new StringBuilder();
+      for (int i = 0; i < cells.length; i++) {
+         if (i > 0) sb.append(" | ");
+         sb.append(String.format("%-" + width[i] + "s", cells[i]));
+      }
+      return sb.toString();
+   }
 
    /** Runs a query that returns a single number (COUNT, MAX, ...). */
    public int queryInt (String query, Object... params) throws SQLException {
@@ -174,37 +216,70 @@ public class EmbeddedSQL {
          String dbport = args[1];
          String user = args[2];
          esql = new EmbeddedSQL (dbname, dbport, user, "");
+         Login(esql);
 
+         // Permissions:
+         //   Student Assistant : search, reports, restock, remove
+         //   Medical Staff     : everything except managing staff and placing orders
+         //   Administrator     : everything
          boolean keepon = true;
          while(keepon) {
-            System.out.println("\nMAIN MENU");
+            boolean student = esql.isStudent();
+            boolean admin   = esql.isAdmin();
+            boolean medicalstaff = esql.isMedicalStaff();
+            System.out.println("\nMAIN MENU   (logged in as " + esql.currentStaffName +
+                               " - " + esql.currentRole + ")");
             System.out.println("---------");
-            System.out.println("0. Insert Records");
+            if (!student) System.out.println("0. Insert Records");
             System.out.println("1. Search and Retrieve Records");
-            System.out.println("2. Update Records");
-            System.out.println("3. Delete Records");
-            System.out.println("4. COUNT, SUM, MAX, AVG, MIN QUERY");
-            System.out.println("5. SUBQUERY");
-            System.out.println("6. COMPLEX RELATIONSHIP OR CONDITION SUCH AS IDENTIFIYING ENTITIES");
-            System.out.println("7. JOINING MULTIPLE QUERIES");
-            System.out.println("8. ADDITIONAL QUERY");
-            System.out.println("9. < EXIT");
+            if (!student) System.out.println("2. Update Records");
+            if (!student) System.out.println("3. Delete Records");
+            System.out.println("REPORTS");
+            System.out.println("4. Inventory summary by location");
+            System.out.println("5. Items below par level (need restocking)");
+            System.out.println("6. Reliable suppliers / fully stocked locations");
+            System.out.println("7. Supply usage history");
+            System.out.println("8. Most / least used items ranking");
+            System.out.println("9. Expired and expiring stock");
+            System.out.println("SUPPLY ACTIONS");
+            System.out.println("10. Restock a cabinet from Central Pharmacy");
+            System.out.println("11. Remove items (use, expired, damaged)");
+            if (admin) System.out.println("12. Place a purchase order");
+            System.out.println("13. Log in as a different staff member");
+            System.out.println("14. < EXIT");
 
-            switch (readChoice()){
+            int choice = readChoice();
+            // Students may not change records directly; only through restock / remove
+            if (student && (choice == 0 || choice == 2 || choice == 3)) {
+               denied("Student Assistants can only restock and remove items");
+               continue;
+            }
+            switch (choice){
                case 0: InsertRecords(esql); break;
                case 1: SearchRecords(esql); break;
                case 2: UpdateRecords(esql); break;
                case 3: DeleteRecords(esql); break;
-               case 4: case 5: case 6: case 7: case 8:
-                  System.out.println("Not implemented yet."); break;
-               case 9: keepon = false; break;
+               case 4: InventorySummaryReport(esql); break;
+               case 5: BelowParReport(esql); break;
+               case 6: ForAllReport(esql); break;
+               case 7: UsageHistoryReport(esql); break;
+               case 8: ItemUsageRanking(esql); break;
+               case 9: ExpiringStockReport(esql); break;
+               case 10: Restock(esql); break;
+               case 11: RemoveItems(esql); break;
+               case 12:
+                  if (admin) PlaceOrder(esql);
+                  else denied("only Administrators can place purchase orders");
+                  break;
+               case 13: Login(esql); break;
+               case 14: keepon = false; break;
                default : System.out.println("Unrecognized choice!"); break;
             }//end switch
          }//end while
       }catch(Exception e) {
          System.err.println (e.getMessage ());
       }finally{
-         // make sure to cleanup the created table and close the connection.
+         // make sure to cleanup the created table and close the connection
          try{
             if(esql != null) {
                System.out.print("Disconnecting from database...");
@@ -212,7 +287,7 @@ public class EmbeddedSQL {
                System.out.println("Done\n\nBye !");
             }//end if
          }catch (Exception e) {
-            // ignored.
+            // ignored
          }//end try
       }//end try
    }//end main
@@ -245,7 +320,7 @@ public class EmbeddedSQL {
    }//end readChoice
 
    // ------------------------------------------------------------------
-   // Input helpers: keep asking until the value has the right type.
+   // Input helpers: keep asking until the value has the right type
    // ------------------------------------------------------------------
 
    static String readText(String prompt) throws Exception {
@@ -336,8 +411,11 @@ public class EmbeddedSQL {
    public static void InsertRecords(EmbeddedSQL esql){
       switch (readArea("INSERT RECORDS")) {
          case 1: InsertInventory(esql); break;
-         case 2: InsertCategoryItem(esql); break;
-         case 3: InsertStaff(esql); break;
+
+         case 3:
+            if (esql.isAdmin()) InsertStaff(esql);
+            else denied("only Administrators can manage staff");
+            break;
          case 0: break;
          default: System.out.println("Unrecognized choice!");
       }
@@ -579,7 +657,10 @@ public class EmbeddedSQL {
       switch (readArea("UPDATE RECORDS")) {
          case 1: UpdateInventory(esql); break;
          case 2: UpdateItem(esql); break;
-         case 3: UpdateStaff(esql); break;
+         case 3:
+            if (esql.isAdmin()) UpdateStaff(esql);
+            else denied("only Administrators can manage staff");
+            break;
          case 0: break;
          default: System.out.println("Unrecognized choice!");
       }
@@ -667,11 +748,14 @@ public class EmbeddedSQL {
       switch (readArea("DELETE RECORDS")) {
          case 1: DeleteInventory(esql); break;
          case 2: DeleteCategoryItem(esql); break;
-         case 3: DeleteStaff(esql); break;
+         case 3:
+            if (esql.isAdmin()) DeleteStaff(esql);
+            else denied("only Administrators can manage staff");
+            break;
          case 0: break;
          default: System.out.println("Unrecognized choice!");
       }
-   }
+   // }
 
    static void DeleteInventory(EmbeddedSQL esql){
       try{
@@ -731,6 +815,423 @@ public class EmbeddedSQL {
          if (!readYesNo("Delete staff " + staffId + "?")) return;
          int changed = esql.executeUpdate("DELETE FROM staff WHERE staff_id = ?", staffId);
          System.out.println(changed == 0 ? "\tNo staff with that id." : "\tStaff deleted.");
+      }catch(Exception e){
+         printError(e);
+      }
+   }
+
+   // ==================================================================
+   // REPORTS (menu 4 - 9)
+   // ==================================================================
+
+   // Unexpired units of par item p.item_id at par location p.location_id.
+   // Correlated subquery: it is re-evaluated for each PARLEVEL row p.
+   static final String ON_HAND_SUBQUERY =
+      "(SELECT COALESCE(SUM(inv.quantity), 0) " +
+      "   FROM inventory inv JOIN lot lt ON lt.lot_id = inv.lot_id " +
+      "  WHERE inv.location_id = p.location_id " +
+      "    AND lt.item_id = p.item_id " +
+      "    AND lt.exp_date >= CURRENT_DATE)";
+
+   /**
+    * 4. AGGREGATE (COUNT, SUM, MIN with GROUP BY):
+    * How much stock does each location hold, what is it worth,
+    * and when does its next lot expire?
+    */
+   public static void InventorySummaryReport(EmbeddedSQL esql){
+      System.out.println("\nINVENTORY SUMMARY BY LOCATION (highest value first)");
+      try{
+         int rows = esql.executeQuery(
+            "SELECT loc.name AS location, loc.location_type AS type, " +
+            "       COUNT(DISTINCT lt.item_id) FILTER (WHERE inv.quantity > 0) AS items_in_stock, " +
+            "       COALESCE(SUM(inv.quantity), 0) AS total_units, " +
+            "       COALESCE(SUM(inv.quantity * lt.unit_cost), 0)::NUMERIC(12,2) AS stock_value, " +
+            "       MIN(lt.exp_date) FILTER (WHERE inv.quantity > 0) AS next_expiration " +
+            "FROM location loc " +
+            "LEFT JOIN inventory inv ON inv.location_id = loc.location_id " +
+            "LEFT JOIN lot lt        ON lt.lot_id = inv.lot_id " +
+            "GROUP BY loc.location_id, loc.name, loc.location_type " +
+            "ORDER BY stock_value DESC, loc.name");
+         printCount(rows);
+      }catch(Exception e){
+         printError(e);
+      }
+   }
+
+   /**
+    * 5. CORRELATED SUBQUERY:
+    * Which items at which locations have fewer unexpired units than their
+    * par minimum, and how many units bring them back up to target?
+    */
+   public static void BelowParReport(EmbeddedSQL esql){
+      try{
+         showLocations(esql);
+         int locId = readInt("Location id (0 = all locations)");
+         System.out.println("\nITEMS BELOW PAR LEVEL (expired units are not counted)");
+         int rows = esql.executeQuery(
+            "SELECT location, item, on_hand, min_lvl, target_lvl, " +
+            "       target_lvl - on_hand AS units_to_restock " +
+            "FROM (SELECT p.location_id, loc.name AS location, i.name AS item, " +
+            "             p.min_lvl, p.target_lvl, " + ON_HAND_SUBQUERY + " AS on_hand " +
+            "        FROM parlevel p " +
+            "        JOIN location loc ON loc.location_id = p.location_id " +
+            "        JOIN item i       ON i.item_id = p.item_id) par " +
+            "WHERE on_hand < min_lvl AND (? = 0 OR location_id = ?) " +
+            "ORDER BY location, units_to_restock DESC",
+            locId, locId);
+         if (rows == 0) System.out.println("\tEverything is at or above its par minimum.");
+         printCount(rows);
+      }catch(Exception e){
+         printError(e);
+      }
+   }
+
+   /**
+    * 6. CONDITION ACROSS ALL RELATED RECORDS (NOT EXISTS):
+    *  1) Suppliers whose EVERY received purchase order arrived on or before
+    *     its expected date.
+    *  2) Locations where EVERY par-level item is at or above its minimum.
+    */
+   public static void ForAllReport(EmbeddedSQL esql){
+      System.out.println("\n  1. Suppliers that delivered every order on time");
+      System.out.println("  2. Locations with every par item fully stocked");
+      int choice = readChoice();
+      try{
+         int rows;
+         if (choice == 1) {
+            System.out.println("\nSUPPLIERS WITH NO LATE DELIVERIES");
+            rows = esql.executeQuery(
+               "SELECT s.name AS supplier, s.supplier_phone AS phone, s.supplier_email AS email, " +
+               "       (SELECT COUNT(*) FROM purchaseorder po " +
+               "         WHERE po.supplier_id = s.supplier_id AND po.status = 'received') AS orders_received " +
+               "FROM supplier s " +
+               // has delivered at least once ...
+               "WHERE EXISTS (SELECT 1 FROM purchaseorder po " +
+               "               WHERE po.supplier_id = s.supplier_id AND po.status = 'received') " +
+               // ... and no delivery was late
+               "  AND NOT EXISTS (SELECT 1 FROM purchaseorder po " +
+               "                   WHERE po.supplier_id = s.supplier_id AND po.status = 'received' " +
+               "                     AND po.received_date > po.expected_date) " +
+               "ORDER BY orders_received DESC, s.name");
+         } else if (choice == 2) {
+            System.out.println("\nLOCATIONS WITH EVERY PAR ITEM AT OR ABOVE MINIMUM");
+            rows = esql.executeQuery(
+               "SELECT loc.name AS location, loc.location_type AS type, COUNT(*) AS par_items " +
+               "FROM location loc JOIN parlevel par ON par.location_id = loc.location_id " +
+               "WHERE NOT EXISTS (SELECT 1 FROM parlevel p " +
+               "                   WHERE p.location_id = loc.location_id " +
+               "                     AND " + ON_HAND_SUBQUERY + " < p.min_lvl) " +
+               "GROUP BY loc.location_id, loc.name, loc.location_type " +
+               "ORDER BY loc.name");
+         } else {
+            System.out.println("Unrecognized choice!");
+            return;
+         }
+         printCount(rows);
+      }catch(Exception e){
+         printError(e);
+      }
+   }
+
+   /**
+    * 7. MULTI-TABLE JOIN (8 relations):
+    * Who restocked or removed what, from where, and when, over the last N days.
+    */
+   public static void UsageHistoryReport(EmbeddedSQL esql){
+      try{
+         int days = readInt("Show the last how many days");
+         showLocations(esql);
+         int locId = readInt("Location id (0 = all locations)");
+         System.out.println("\nSUPPLY USAGE HISTORY (newest first)");
+         int rows = esql.executeQuery(
+            "SELECT to_char(t.transfer_time, 'YYYY-MM-DD HH24:MI') AS time, " +
+            "       t.transfer_type AS type, loc.name AS location, i.name AS item, " +
+            "       c.category_name AS category, lt.lot_number AS lot, tl.quantity, " +
+            "       st.name AS staff, r.name AS role " +
+            "FROM transfer t " +
+            "JOIN transferline tl ON tl.transfer_id = t.transfer_id " +
+            "JOIN lot lt          ON lt.lot_id = tl.lot_id " +
+            "JOIN item i          ON i.item_id = lt.item_id " +
+            "JOIN category c      ON c.category_id = i.category_id " +
+            "JOIN location loc    ON loc.location_id = t.location_id " +
+            "JOIN staff st        ON st.staff_id = t.staff_id " +
+            "JOIN role r          ON r.role_id = st.role_id " +
+            "WHERE t.transfer_time >= CURRENT_DATE - ? " +
+            "  AND (? = 0 OR t.location_id = ?) " +
+            "ORDER BY t.transfer_time DESC, i.name",
+            days, locId, locId);
+         printCount(rows);
+      }catch(Exception e){
+         printError(e);
+      }
+   }
+
+   /**
+    * 8. RANKING (RANK() window function + ORDER BY + LIMIT):
+    * The N most (or least) used items over the last N days, by units removed.
+    */
+   public static void ItemUsageRanking(EmbeddedSQL esql){
+      System.out.println("\n  1. Most used items");
+      System.out.println("  2. Least used items (of those used at all)");
+      int choice = readChoice();
+      if (choice != 1 && choice != 2) { System.out.println("Unrecognized choice!"); return; }
+      // Only one of these two constants is pasted into the SQL, never user text.
+      String direction = (choice == 1) ? "DESC" : "ASC";
+      try{
+         int days = readInt("Over the last how many days");
+         int topN = readInt("How many items to show");
+         System.out.println("\n" + (choice == 1 ? "MOST" : "LEAST") + " USED ITEMS, LAST " + days + " DAYS");
+         int rows = esql.executeQuery(
+            "SELECT RANK() OVER (ORDER BY SUM(tl.quantity) " + direction + ") AS rank, " +
+            "       i.name AS item, c.category_name AS category, " +
+            "       SUM(tl.quantity) AS units_removed, " +
+            "       COUNT(DISTINCT t.transfer_id) AS times_removed, " +
+            "       SUM(tl.quantity * lt.unit_cost)::NUMERIC(12,2) AS cost " +
+            "FROM transfer t " +
+            "JOIN transferline tl ON tl.transfer_id = t.transfer_id " +
+            "JOIN lot lt          ON lt.lot_id = tl.lot_id " +
+            "JOIN item i          ON i.item_id = lt.item_id " +
+            "JOIN category c      ON c.category_id = i.category_id " +
+            "WHERE t.transfer_type = 'remove' AND t.transfer_time >= CURRENT_DATE - ? " +
+            "GROUP BY i.item_id, i.name, c.category_name " +
+            "ORDER BY rank, i.name " +
+            "LIMIT ?",
+            days, topN);
+         printCount(rows);
+      }catch(Exception e){
+         printError(e);
+      }
+   }
+
+   /**
+    * 9. ADDITIONAL REPORT:
+    * Stock still on shelves that has expired or expires within N days,
+    * with its dollar value, so it can be used first or pulled.
+    */
+   public static void ExpiringStockReport(EmbeddedSQL esql){
+      try{
+         int days = readInt("Include lots expiring within how many days");
+         System.out.println("\nEXPIRED AND EXPIRING STOCK (soonest first)");
+         int rows = esql.executeQuery(
+            "SELECT loc.name AS location, i.name AS item, lt.lot_number AS lot, lt.exp_date, " +
+            "       CASE WHEN lt.exp_date < CURRENT_DATE THEN 'EXPIRED' " +
+            "            ELSE 'in ' || (lt.exp_date - CURRENT_DATE) || ' days' END AS status, " +
+            "       inv.quantity, (inv.quantity * lt.unit_cost)::NUMERIC(12,2) AS value_at_risk " +
+            "FROM inventory inv " +
+            "JOIN lot lt       ON lt.lot_id = inv.lot_id " +
+            "JOIN item i       ON i.item_id = lt.item_id " +
+            "JOIN location loc ON loc.location_id = inv.location_id " +
+            "WHERE inv.quantity > 0 AND lt.exp_date <= CURRENT_DATE + ? " +
+            "ORDER BY lt.exp_date, loc.name",
+            days);
+         printCount(rows);
+         if (rows > 0) {
+            esql.executeQuery(
+               "SELECT COUNT(DISTINCT lt.lot_id) AS lots, SUM(inv.quantity) AS units, " +
+               "       SUM(inv.quantity * lt.unit_cost)::NUMERIC(12,2) AS total_value_at_risk " +
+               "FROM inventory inv JOIN lot lt ON lt.lot_id = inv.lot_id " +
+               "WHERE inv.quantity > 0 AND lt.exp_date <= CURRENT_DATE + ?",
+               days);
+         }
+      }catch(Exception e){
+         printError(e);
+      }
+   }
+
+   // ==================================================================
+   // LOGIN AND PERMISSIONS
+   // ==================================================================
+
+   /** Asks who is using the program and remembers their role. */
+   public static void Login(EmbeddedSQL esql) throws Exception {
+      System.out.println("\nLOG IN");
+      esql.executeQuery(
+         "SELECT s.staff_id, s.name, r.name AS role FROM staff s " +
+         "JOIN role r ON r.role_id = s.role_id ORDER BY s.staff_id");
+      while (true) {
+         int staffId = readInt("Your staff id");
+         try (PreparedStatement stmt = esql.prepare(
+                 "SELECT s.name, r.name FROM staff s JOIN role r ON r.role_id = s.role_id " +
+                 "WHERE s.staff_id = ?", staffId);
+              ResultSet rs = stmt.executeQuery()) {
+            if (rs.next()) {
+               esql.currentStaffId   = staffId;
+               esql.currentStaffName = rs.getString(1);
+               esql.currentRole      = rs.getString(2);
+               System.out.println("\tWelcome, " + esql.currentStaffName + " (" + esql.currentRole + ").");
+               esql.recordLogin();
+               return;
+            }
+         }
+         System.out.println("\tNo staff member with that id.");
+      }
+   }
+
+   /**
+    * Saves the login in LOGIN_LOG (a trigger flags it if it is outside working hours)
+    * and tells the database who is logged in, so INVENTORY_LOG can record who made each change.
+    */
+   void recordLogin() throws SQLException {
+      queryInt("SELECT 0 FROM set_config('app.staff_id', ?, false)", String.valueOf(currentStaffId));
+      int afterHours = queryInt(
+         "INSERT INTO login_log (staff_id) VALUES (?) RETURNING CASE WHEN after_hours THEN 1 ELSE 0 END",
+         currentStaffId);
+      if (afterHours == 1)
+         System.out.println("\tNote: this login is outside working hours and has been recorded.");
+   }
+
+   static void denied(String reason) {
+      System.out.println("\tAccess denied: " + reason + ".");
+   }
+
+   interface SqlWork { void run() throws Exception; }
+
+   /** Runs several statements as one transaction: all are saved, or none are. */
+   void inTransaction(SqlWork work) throws Exception {
+      _connection.setAutoCommit(false);
+      try {
+         work.run();
+         _connection.commit();
+      } catch (Exception e) {
+         _connection.rollback();
+         throw e;
+      } finally {
+         _connection.setAutoCommit(true);
+      }
+   }
+
+   /** Records a TRANSFER with one TRANSFERLINE, made by the logged-in staff member. */
+   void recordTransfer(String type, int locationId, int lotId, int qty) throws SQLException {
+      int transferId = nextId("transfer", "transfer_id");
+      executeUpdate(
+         "INSERT INTO transfer (transfer_id, transfer_time, transfer_type, staff_id, location_id) " +
+         "VALUES (?, LOCALTIMESTAMP, ?, ?, ?)",
+         transferId, type, currentStaffId, locationId);
+      executeUpdate(
+         "INSERT INTO transferline (transfer_id, lot_id, quantity) VALUES (?, ?, ?)",
+         transferId, lotId, qty);
+   }
+
+   /** Takes qty units of a lot out of a location; fails if there are not enough. */
+   void takeFromInventory(int locationId, int lotId, int qty) throws SQLException {
+      int changed = executeUpdate(
+         "UPDATE inventory SET quantity = quantity - ? " +
+         "WHERE location_id = ? AND lot_id = ? AND quantity >= ?",
+         qty, locationId, lotId, qty);
+      if (changed == 0)
+         throw new SQLException("Not enough units of lot " + lotId + " at that location.");
+   }
+
+   // ==================================================================
+   // SUPPLY ACTIONS (menu 10 - 12)
+   // ==================================================================
+
+   /** 10. Everyone: move units of a lot from Central Pharmacy into a unit cabinet. */
+   public static void Restock(EmbeddedSQL esql){
+      try{
+         int centralId = esql.queryInt(
+            "SELECT location_id FROM location WHERE location_type = 'central' ORDER BY location_id LIMIT 1");
+         System.out.println("\nUnexpired stock at Central Pharmacy:");
+         int rows = esql.executeQuery(INVENTORY_SELECT +
+            "WHERE inv.location_id = ? AND inv.quantity > 0 AND lt.exp_date >= CURRENT_DATE " +
+            "ORDER BY i.name, lt.exp_date", centralId);
+         if (rows == 0) { System.out.println("\tNothing to restock from."); return; }
+         int lotId = readInt("Lot id");
+         esql.executeQuery(
+            "SELECT location_id, name FROM location WHERE location_type = 'unit_cabinet' ORDER BY location_id");
+         int cabinetId = readInt("Cabinet location id");
+         int qty = readInt("Quantity");
+         if (qty <= 0) { System.out.println("\tQuantity must be positive."); return; }
+
+         if (esql.queryInt("SELECT COUNT(*) FROM location WHERE location_id = ? AND location_type = 'unit_cabinet'",
+                           cabinetId) == 0) {
+            System.out.println("\tThat is not a unit cabinet."); return;
+         }
+         if (esql.queryInt("SELECT COUNT(*) FROM lot WHERE lot_id = ? AND exp_date < CURRENT_DATE", lotId) > 0) {
+            System.out.println("\tThat lot has expired and cannot be restocked."); return;
+         }
+
+         esql.inTransaction(() -> {
+            esql.takeFromInventory(centralId, lotId, qty);
+            esql.executeUpdate(
+               "INSERT INTO inventory (location_id, lot_id, quantity) VALUES (?, ?, ?) " +
+               "ON CONFLICT (location_id, lot_id) DO UPDATE SET quantity = inventory.quantity + EXCLUDED.quantity",
+               cabinetId, lotId, qty);
+            esql.recordTransfer("restock", cabinetId, lotId, qty);
+         });
+         System.out.println("\tMoved " + qty + " units of lot " + lotId + " to location " + cabinetId + ".");
+      }catch(Exception e){
+         printError(e);
+      }
+   }
+
+   /** 11. Everyone: take units out of a location (used, expired, or damaged). */
+   public static void RemoveItems(EmbeddedSQL esql){
+      try{
+         showLocations(esql);
+         int locId = readInt("Location id");
+         int rows = esql.executeQuery(INVENTORY_SELECT +
+            "WHERE inv.location_id = ? AND inv.quantity > 0 ORDER BY i.name, lt.exp_date", locId);
+         if (rows == 0) { System.out.println("\tNothing in stock at that location."); return; }
+         int lotId = readInt("Lot id");
+         int qty = readInt("Quantity to remove");
+         if (qty <= 0) { System.out.println("\tQuantity must be positive."); return; }
+
+         esql.inTransaction(() -> {
+            esql.takeFromInventory(locId, lotId, qty);
+            esql.recordTransfer("remove", locId, lotId, qty);
+         });
+         System.out.println("\tRemoved " + qty + " units of lot " + lotId + ".");
+      }catch(Exception e){
+         printError(e);
+      }
+   }
+
+   /** 12. Administrators only: create a pending purchase order with one or more items. */
+   public static void PlaceOrder(EmbeddedSQL esql){
+      try{
+         showSuppliers(esql);
+         int supplierId = readInt("Supplier id");
+         System.out.println("\nItems sold by this supplier:");
+         int rows = esql.executeQuery(
+            "SELECT item_id, name, unit, unit_cost FROM item WHERE supplier_id = ? ORDER BY item_id",
+            supplierId);
+         if (rows == 0) { System.out.println("\tThat supplier has no items."); return; }
+
+         // item_id -> quantity; ordering the same item twice adds the quantities
+         java.util.Map<Integer, Integer> lines = new java.util.LinkedHashMap<>();
+         while (true) {
+            int itemId = readInt("Item id to order (0 = done)");
+            if (itemId == 0) break;
+            if (esql.queryInt("SELECT COUNT(*) FROM item WHERE item_id = ? AND supplier_id = ?",
+                              itemId, supplierId) == 0) {
+               System.out.println("\tThat item is not sold by this supplier.");
+               continue;
+            }
+            int qty = readInt("Quantity");
+            if (qty <= 0) { System.out.println("\tQuantity must be positive."); continue; }
+            lines.merge(itemId, qty, Integer::sum);
+         }
+         if (lines.isEmpty()) { System.out.println("\tNo items, order not placed."); return; }
+         java.sql.Date expected = readDate("Expected delivery date");
+
+         int poId = esql.nextId("purchaseorder", "po_id");
+         esql.inTransaction(() -> {
+            esql.executeUpdate(
+               "INSERT INTO purchaseorder (po_id, order_date, expected_date, received_date, status, supplier_id, staff_id) " +
+               "VALUES (?, CURRENT_DATE, ?, NULL, 'pending', ?, ?)",
+               poId, expected, supplierId, esql.currentStaffId);
+            for (java.util.Map.Entry<Integer, Integer> line : lines.entrySet())
+               esql.executeUpdate(
+                  "INSERT INTO purchaseorderline (po_id, item_id, quantity_ordered) VALUES (?, ?, ?)",
+                  poId, line.getKey(), line.getValue());
+         });
+         System.out.println("\tPurchase order " + poId + " placed with " + lines.size() + " item(s).");
+         esql.executeQuery(
+            "SELECT i.name AS item, pol.quantity_ordered, " +
+            "       (pol.quantity_ordered * i.unit_cost)::NUMERIC(12,2) AS est_cost " +
+            "FROM purchaseorderline pol JOIN item i ON i.item_id = pol.item_id " +
+            "WHERE pol.po_id = ? ORDER BY i.name", poId);
       }catch(Exception e){
          printError(e);
       }
