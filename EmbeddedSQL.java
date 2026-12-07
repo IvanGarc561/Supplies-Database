@@ -230,10 +230,11 @@ public class EmbeddedSQL {
             System.out.println("\nMAIN MENU   (logged in as " + esql.currentStaffName +
                                " - " + esql.currentRole + ")");
             System.out.println("---------");
-            if (!student) System.out.println("0. Insert Records");
+            Sytem.out.println("RECORDS");
+            if (!medicalstaff) System.out.println("0. Insert Records");
             System.out.println("1. Search and Retrieve Records");
-            if (!student) System.out.println("2. Update Records");
-            if (!student) System.out.println("3. Delete Records");
+            if (!medicalstaff) System.out.println("2. Update Records");
+            if (admin) System.out.println("3. Delete Records");
             System.out.println("REPORTS");
             System.out.println("4. Inventory summary by location");
             System.out.println("5. Items below par level (need restocking)");
@@ -371,7 +372,7 @@ public class EmbeddedSQL {
          } else if ("23505".equals(state)) {
             System.out.println("\tRefused: a record with that value already exists.");
          } else if ("23514".equals(state)) {
-            System.out.println("\tRefused: a value breaks a rule of the database (check constraint).");
+            System.out.println("\tRefused: a value breaks a rule of the database. Please check restraints!");
          }
       }
       System.err.println("\t" + e.getMessage());
@@ -410,8 +411,12 @@ public class EmbeddedSQL {
    // ==================================================================
    public static void InsertRecords(EmbeddedSQL esql){
       switch (readArea("INSERT RECORDS")) {
-         case 1: InsertInventory(esql); break;
-
+         case 1: if(esql.isStudent()) || (esql.isAdmin()) InsertInventory(esql);
+         else denied("Only Students or Admin can manage inventory");
+          break;
+         case 2: if (esql.isAdmin()) InsertCategoryItem(esql); 
+            else denied("only Administrators can manage items");
+            break;
          case 3:
             if (esql.isAdmin()) InsertStaff(esql);
             else denied("only Administrators can manage staff");
@@ -655,8 +660,13 @@ public class EmbeddedSQL {
    // ==================================================================
    public static void UpdateRecords(EmbeddedSQL esql){
       switch (readArea("UPDATE RECORDS")) {
-         case 1: UpdateInventory(esql); break;
-         case 2: UpdateItem(esql); break;
+         case 1: if (!esql.isMedicalStaff()) UpdateInventory(esql); 
+            else denied (" only Administrators or Student Staff can manage inventory")
+            break;
+         case 2: 
+            if (esql.isAdmin()) UpdateItem(esql);
+            else denied("only Administrators can manage items");
+             break;
          case 3:
             if (esql.isAdmin()) UpdateStaff(esql);
             else denied("only Administrators can manage staff");
@@ -755,11 +765,11 @@ public class EmbeddedSQL {
          case 0: break;
          default: System.out.println("Unrecognized choice!");
       }
-   // }
+   }
 
    static void DeleteInventory(EmbeddedSQL esql){
       try{
-         // Removes a lot from a location's shelf (e.g. expired or used up).
+         // Removes a lot from a location's shelf expired or used up.
          // The LOT row itself stays, because purchase orders and transfers refer to it.
          showLocations(esql);
          int locId = readInt("Location id");

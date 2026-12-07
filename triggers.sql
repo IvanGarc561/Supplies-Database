@@ -1,4 +1,4 @@
--- Triggers. Run after schema.sql (and after sample.sql, so the sample rows are not logged):
+-- Triggers. Run after schema.sql and after sample.sql, so the sample rows are not logged:
 --   1. Logins by anyone but an Administrator outside working hours are flagged.
 --   2. Every time inventory is added or removed, the change is logged.
 --

@@ -1,7 +1,8 @@
 
--- Run after schema.sql and sample.sql:
+-- Run after schema.sql, sample.sql and triggers.sql:
 -- Part 1 shows the sample data loaded into every table.
 -- Part 2 tries 18 things the database must REFUSE.
+-- Part 3 checks the triggers (1 more ERROR expected), then undoes its changes.
 -- Every INSERT gives an explicit id, so each test fails only for the rule it checks.
 
 
@@ -130,4 +131,68 @@ SELECT (SELECT COUNT(*) FROM item) AS items,
     (SELECT COUNT(*) FROM location WHERE location_type = 'unit_cabinet') AS cabinets,
     (SELECT COUNT(*) FROM transfer) AS transfers,
 -- Sum of inventory after all changes must be 23
+    (SELECT SUM(IV.quantity) FROM inventory IV WHERE IV.location_id = 5) AS oncology_qty;
+
+
+\echo
+\echo  PART 3: triggers (1 ERROR expected) 
+\echo Login times are given explicitly so the results do not depend on when this runs.
+\echo Everything after G1 runs in one transaction that is rolled back at the end.
+
+\echo
+\echo G1. A login by a staff id that does not exist is refused
+INSERT INTO login_log (staff_id, login_time) VALUES (999, TIMESTAMP '2026-12-02 10:00');
+
+\echo
+\echo G2. The refused updates in Part 2 left nothing in the inventory log
+\echo Expect 0 rows logged.
+SELECT COUNT(*) AS rows_logged FROM inventory_log;
+
+BEGIN;
+
+\echo
+\echo G3. Logins: only non-administrators outside Mon-Fri 7:00-19:00 are flagged
+\echo Expect 3 WARNINGs and after_hours = t on logins 2, 3 and 4 only.
+-- 2026-12-02 is a Wednesday; 2026-12-05 is a Saturday.
+INSERT INTO login_log (login_id, staff_id, login_time) VALUES
+    (1, 1, TIMESTAMP '2026-12-02 10:00'),   -- Student Assistant, weekday daytime: OK
+    (2, 3, TIMESTAMP '2026-12-02 22:30'),   -- Medical Staff, weeknight: FLAGGED
+    (3, 1, TIMESTAMP '2026-12-05 10:00'),   -- Student Assistant, Saturday: FLAGGED
+    (4, 2, TIMESTAMP '2026-12-02 06:59'),   -- Student Assistant, one minute early: FLAGGED
+    (5, 4, TIMESTAMP '2026-12-02 18:59'),   -- Medical Staff, last minute of the day: OK
+    (6, 5, TIMESTAMP '2026-12-05 23:00');   -- Administrator, Saturday night: OK (never flagged)
+SELECT LL.login_id, S.name, R.name AS role,
+       to_char(LL.login_time, 'Dy HH24:MI') AS login_time, LL.after_hours
+FROM login_log LL
+JOIN staff S ON S.staff_id = LL.staff_id
+JOIN role R  ON R.role_id = S.role_id
+ORDER BY LL.login_id;
+
+\echo
+\echo G4. Inventory changes are logged with how much was added or removed
+-- The program records who is logged in this way at login. Staff 3 = Mei Tanaka.
+SELECT set_config('app.staff_id', '3', true) AS logged_in_staff;
+-- Removed: 5 units of lot 12 from the Oncology Cabinet (18 -> 13)
+UPDATE inventory IV SET quantity = IV.quantity - 5 WHERE IV.location_id = 5 AND IV.lot_id = 12;
+-- Added: 10 units of lot 1 to the ICU Cabinet (40 -> 50)
+UPDATE inventory IV SET quantity = IV.quantity + 10 WHERE IV.location_id = 2 AND IV.lot_id = 1;
+-- Not a change: quantities stay the same, so nothing is logged
+UPDATE inventory IV SET quantity = IV.quantity WHERE IV.location_id = 1;
+-- Added: a new lot at the ER Cabinet (0 -> 25), then removed by deleting the row (25 -> 0)
+INSERT INTO inventory (location_id, lot_id, quantity) VALUES (3, 1, 25);
+DELETE FROM inventory IV WHERE IV.location_id = 3 AND IV.lot_id = 1;
+\echo Expect 4 rows: removed -5, added +10, added +25, removed -25, all by staff 3.
+SELECT IL.action, LO.name AS location, IL.lot_id, IL.old_quantity, IL.new_quantity,
+       IL.change, IL.staff_id
+FROM inventory_log IL
+JOIN location LO ON LO.location_id = IL.location_id
+ORDER BY IL.log_id;
+
+ROLLBACK;
+
+\echo
+\echo Check: Part 3 was rolled back
+\echo Expect 0 logins, 0 inventory log rows and 23 units at the Oncology Cabinet.
+SELECT (SELECT COUNT(*) FROM login_log) AS logins,
+    (SELECT COUNT(*) FROM inventory_log) AS inventory_log_rows,
     (SELECT SUM(IV.quantity) FROM inventory IV WHERE IV.location_id = 5) AS oncology_qty;
