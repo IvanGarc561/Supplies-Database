@@ -171,6 +171,14 @@ public class EmbeddedSQL {
       }
    }
 
+   /** Runs a query that returns a single amount of money (NUMERIC). */
+   public BigDecimal queryMoney (String query, Object... params) throws SQLException {
+      try (PreparedStatement stmt = prepare(query, params);
+           ResultSet rs = stmt.executeQuery()) {
+         return rs.next() ? rs.getBigDecimal(1) : BigDecimal.ZERO;
+      }
+   }
+
    /** Next free id for a table (ids are not SERIAL in the schema). */
    public int nextId (String table, String idColumn) throws SQLException {
       // table and column names are constants from this file, never user input
@@ -245,7 +253,7 @@ public class EmbeddedSQL {
             System.out.println("SUPPLY ACTIONS");
             System.out.println("10. Restock a cabinet from Central Pharmacy");
             System.out.println("11. Remove items (use, expired, damaged)");
-            if (admin) System.out.println("12. Place a purchase order");
+            if (admin) System.out.println("12. Purchase orders (place / receive / cancel)");
             System.out.println("13. Log in as a different staff member");
             System.out.println("14. < EXIT");
 
@@ -277,8 +285,8 @@ public class EmbeddedSQL {
                case 10: Restock(esql); break;
                case 11: RemoveItems(esql); break;
                case 12:
-                  if (admin) PlaceOrder(esql);
-                  else denied("only Administrators can place purchase orders");
+                  if (admin) ManageOrders(esql);
+                  else denied("only Administrators can manage purchase orders");
                   break;
                case 13: Login(esql); break;
                case 14: keepon = false; break;
@@ -312,13 +320,23 @@ public class EmbeddedSQL {
     * Reads the users choice given from the keyboard
     * @int
     **/
+   /** Reads one line; if the input has ended (Ctrl-D or end of a piped file), exits cleanly. */
+   static String readLine() throws java.io.IOException {
+      String s = in.readLine();
+      if (s == null) {
+         System.out.println("\nEnd of input. Bye !");
+         System.exit(0);
+      }
+      return s;
+   }
+
    public static int readChoice() {
       int input;
       // returns only if a correct value is given.
       do {
          System.out.print("Please make your choice: ");
          try { // read the integer, parse it and break.
-            input = Integer.parseInt(in.readLine().trim());
+            input = Integer.parseInt(readLine().trim());
             break;
          }catch (Exception e) {
             System.out.println("Your input is invalid!");
@@ -335,7 +353,7 @@ public class EmbeddedSQL {
    static String readText(String prompt) throws Exception {
       while (true) {
          System.out.print("\t" + prompt + ": ");
-         String s = in.readLine();
+         String s = readLine();
          if (s != null && !s.trim().isEmpty()) return s.trim();
          System.out.println("\tValue cannot be empty.");
       }
@@ -375,10 +393,15 @@ public class EmbeddedSQL {
       if (e instanceof SQLException) {
          String state = ((SQLException) e).getSQLState();
          if ("23503".equals(state)) {
-            System.out.println("\tRefused: this record is linked to another record " +
-               "(an id does not exist, or other rows still reference it).");
+            String msg = e.getMessage() == null ? "" : e.getMessage();
+            if (msg.contains("is still referenced"))
+               System.out.println("\tRefused: other records still refer to this one, so it cannot be deleted.");
+            else
+               System.out.println("\tRefused: an id you entered does not exist.");
          } else if ("23505".equals(state)) {
             System.out.println("\tRefused: a record with that value already exists.");
+         } else if ("22001".equals(state)) {
+            System.out.println("\tRefused: a value is too long for its field.");
          } else if ("23514".equals(state)) {
             System.out.println("\tRefused: a value breaks a rule of the database. Please check restraints!");
          }
@@ -410,6 +433,9 @@ public class EmbeddedSQL {
       System.out.println("  1. Inventory (lots)");
       System.out.println("  2. Categories and Items");
       System.out.println("  3. Staff");
+      System.out.println("  4. Suppliers");
+      System.out.println("  5. Locations");
+      System.out.println("  6. Par levels (min / target stock per location)");
       System.out.println("  0. < Back");
       return readChoice();
    }
@@ -428,6 +454,18 @@ public class EmbeddedSQL {
          case 3:
             if (esql.isAdmin()) InsertStaff(esql);
             else denied("only Administrators can manage staff");
+            break;
+         case 4:
+            if (esql.isAdmin()) InsertSupplier(esql);
+            else denied("only Administrators can manage suppliers");
+            break;
+         case 5:
+            if (esql.isAdmin()) InsertLocation(esql);
+            else denied("only Administrators can manage locations");
+            break;
+         case 6:
+            if (esql.isAdmin()) InsertParLevel(esql);
+            else denied("only Administrators can manage par levels");
             break;
          case 0: break;
          default: System.out.println("Unrecognized choice!");
@@ -554,6 +592,9 @@ public class EmbeddedSQL {
          case 1: SearchInventory(esql); break;
          case 2: SearchItems(esql); break;
          case 3: SearchStaff(esql); break;
+         case 4: SearchSupplier(esql); break;
+         case 5: SearchLocation(esql); break;
+         case 6: SearchParLevel(esql); break;
          case 0: break;
          default: System.out.println("Unrecognized choice!");
       }
@@ -680,6 +721,18 @@ public class EmbeddedSQL {
             if (esql.isAdmin()) UpdateStaff(esql);
             else denied("only Administrators can manage staff");
             break;
+         case 4:
+            if (esql.isAdmin()) UpdateSupplier(esql);
+            else denied("only Administrators can manage suppliers");
+            break;
+         case 5:
+            if (esql.isAdmin()) UpdateLocation(esql);
+            else denied("only Administrators can manage locations");
+            break;
+         case 6:
+            if (esql.isAdmin()) UpdateParLevel(esql);
+            else denied("only Administrators can manage par levels");
+            break;
          case 0: break;
          default: System.out.println("Unrecognized choice!");
       }
@@ -777,6 +830,18 @@ public class EmbeddedSQL {
             if (esql.isAdmin()) DeleteStaff(esql);
             else denied("only Administrators can manage staff");
             break;
+         case 4:
+            if (esql.isAdmin()) DeleteSupplier(esql);
+            else denied("only Administrators can manage suppliers");
+            break;
+         case 5:
+            if (esql.isAdmin()) DeleteLocation(esql);
+            else denied("only Administrators can manage locations");
+            break;
+         case 6:
+            if (esql.isAdmin()) DeleteParLevel(esql);
+            else denied("only Administrators can manage par levels");
+            break;
          case 0: break;
          default: System.out.println("Unrecognized choice!");
       }
@@ -792,6 +857,12 @@ public class EmbeddedSQL {
             "WHERE inv.location_id = ? ORDER BY lt.lot_id", locId);
          if (rows == 0) { System.out.println("\tNo inventory at that location."); return; }
          int lotId = readInt("Lot id to remove from this location");
+         int units = esql.queryInt(
+            "SELECT COALESCE(MAX(quantity), -1) FROM inventory WHERE location_id = ? AND lot_id = ?", locId, lotId);
+         if (units < 0) { System.out.println("\tLot " + lotId + " is not stocked at location " + locId + "."); return; }
+         if (units > 0)
+            System.out.println("\tWarning: " + units + " unit(s) are still on hand; use 'Remove items' (11) " +
+                               "to record why they were taken out.");
          if (!readYesNo("Remove lot " + lotId + " from location " + locId + "?")) return;
          int changed = esql.executeUpdate(
             "DELETE FROM inventory WHERE location_id = ? AND lot_id = ?", locId, lotId);
@@ -813,11 +884,25 @@ public class EmbeddedSQL {
             esql.executeQuery(
                "SELECT item_id, name FROM item WHERE name ILIKE ? ORDER BY item_id", "%" + name + "%");
             int itemId = readInt("Item id");
+            if (esql.queryInt("SELECT COUNT(*) FROM item WHERE item_id = ?", itemId) == 0) {
+               System.out.println("\tNo item with that id."); return;
+            }
+            if (stillReferenced(esql, "item " + itemId, itemId,
+                  "purchase order line", "SELECT COUNT(*) FROM purchaseorderline WHERE item_id = ?",
+                  "lot",                 "SELECT COUNT(*) FROM lot WHERE item_id = ?",
+                  "par level",           "SELECT COUNT(*) FROM parlevel WHERE item_id = ?"))
+               return;
             if (!readYesNo("Delete item " + itemId + "?")) return;
             changed = esql.executeUpdate("DELETE FROM item WHERE item_id = ?", itemId);
          } else if (choice == 2) {
             showCategories(esql);
             int catId = readInt("Category id");
+            if (esql.queryInt("SELECT COUNT(*) FROM category WHERE category_id = ?", catId) == 0) {
+               System.out.println("\tNo category with that id."); return;
+            }
+            if (stillReferenced(esql, "category " + catId, catId,
+                  "item", "SELECT COUNT(*) FROM item WHERE category_id = ?"))
+               return;
             if (!readYesNo("Delete category " + catId + "?")) return;
             changed = esql.executeUpdate("DELETE FROM category WHERE category_id = ?", catId);
          } else {
@@ -837,9 +922,326 @@ public class EmbeddedSQL {
             "SELECT s.staff_id, s.name, r.name AS role FROM staff s " +
             "JOIN role r ON r.role_id = s.role_id ORDER BY s.staff_id");
          int staffId = readInt("Staff id");
+         if (esql.queryInt("SELECT COUNT(*) FROM staff WHERE staff_id = ?", staffId) == 0) {
+            System.out.println("\tNo staff with that id."); return;
+         }
+         if (staffId == esql.currentStaffId) {
+            System.out.println("\tRefused: you cannot delete your own account while logged in."); return;
+         }
+         if (stillReferenced(esql, "staff " + staffId, staffId,
+               "purchase order", "SELECT COUNT(*) FROM purchaseorder WHERE staff_id = ?",
+               "transfer",       "SELECT COUNT(*) FROM transfer WHERE staff_id = ?"))
+            return;
          if (!readYesNo("Delete staff " + staffId + "?")) return;
          int changed = esql.executeUpdate("DELETE FROM staff WHERE staff_id = ?", staffId);
          System.out.println(changed == 0 ? "\tNo staff with that id." : "\tStaff deleted.");
+      }catch(Exception e){
+         printError(e);
+      }
+   }
+
+   // ==================================================================
+   // SUPPLIERS, LOCATIONS AND PAR LEVELS
+   // (search: everyone; insert / update / delete: Administrators only)
+   // ==================================================================
+
+   static String readPhone(String prompt) throws Exception {
+      while (true) {
+         String s = readText(prompt);
+         if (s.matches("[0-9()+\\- .]{7,20}") && s.replaceAll("[^0-9]", "").length() >= 7) return s;
+         System.out.println("\tPlease enter a phone number like 951-555-0142.");
+      }
+   }
+
+   static String readEmail(String prompt) throws Exception {
+      while (true) {
+         String s = readText(prompt);
+         if (s.length() <= 100 && s.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) return s;
+         System.out.println("\tPlease enter an email like orders@example.com.");
+      }
+   }
+
+   static int readNonNegative(String prompt) throws Exception {
+      while (true) {
+         int n = readInt(prompt);
+         if (n >= 0) return n;
+         System.out.println("\tThe value cannot be negative.");
+      }
+   }
+
+   /** Text to match with ILIKE: '*' means everything. */
+   static String readSearchText(String prompt) throws Exception {
+      String s = readText(prompt + " (part of it is fine, * for all)");
+      return s.equals("*") ? "%" : "%" + s + "%";
+   }
+
+   /**
+    * Counts the rows that still refer to a record. Takes pairs of
+    * (label, COUNT query with one ? for the id). If any rows refer to it,
+    * prints exactly what does and returns true, so the delete is not attempted.
+    */
+   static boolean stillReferenced(EmbeddedSQL esql, String what, int id, String... labelAndSql) throws SQLException {
+      List<String> found = new ArrayList<>();
+      for (int k = 0; k < labelAndSql.length; k += 2) {
+         int n = esql.queryInt(labelAndSql[k + 1], id);
+         if (n > 0) found.add(n + " " + labelAndSql[k] + (n == 1 ? "" : "s"));
+      }
+      if (found.isEmpty()) return false;
+      String list = (found.size() == 1) ? found.get(0)
+         : String.join(", ", found.subList(0, found.size() - 1)) + " and " + found.get(found.size() - 1);
+      System.out.println("\tRefused: " + what + " cannot be deleted because it still has " + list + ".");
+      return true;
+   }
+
+   // ---------- Suppliers ----------
+
+   static int showSupplierDetails(EmbeddedSQL esql, String pattern) throws SQLException {
+      return esql.executeQuery(
+         "SELECT s.supplier_id, s.name, s.supplier_phone AS phone, s.supplier_email AS email, " +
+         "       (SELECT COUNT(*) FROM item i WHERE i.supplier_id = s.supplier_id) AS items, " +
+         "       (SELECT COUNT(*) FROM purchaseorder po WHERE po.supplier_id = s.supplier_id) AS orders " +
+         "FROM supplier s WHERE s.name ILIKE ? ORDER BY s.supplier_id", pattern);
+   }
+
+   static void SearchSupplier(EmbeddedSQL esql){
+      try{
+         printCount(showSupplierDetails(esql, readSearchText("Supplier name")));
+      }catch(Exception e){
+         printError(e);
+      }
+   }
+
+   static void InsertSupplier(EmbeddedSQL esql){
+      try{
+         String name  = readText("Supplier name");
+         String phone = readPhone("Phone");
+         String email = readEmail("Email");
+         int id = esql.nextId("supplier", "supplier_id");
+         esql.executeUpdate(
+            "INSERT INTO supplier (supplier_id, name, supplier_phone, supplier_email) VALUES (?, ?, ?, ?)",
+            id, name, phone, email);
+         System.out.println("\tSupplier " + id + " '" + name + "' added.");
+      }catch(Exception e){
+         printError(e);   // duplicate name / phone / email -> unique violation
+      }
+   }
+
+   static void UpdateSupplier(EmbeddedSQL esql){
+      try{
+         showSupplierDetails(esql, "%");
+         int id = readInt("Supplier id");
+         if (esql.queryInt("SELECT COUNT(*) FROM supplier WHERE supplier_id = ?", id) == 0) {
+            System.out.println("\tNo supplier with that id."); return;
+         }
+         System.out.println("\n  1. Change name");
+         System.out.println("  2. Change phone");
+         System.out.println("  3. Change email");
+         int choice = readChoice();
+         int changed;
+         if (choice == 1)
+            changed = esql.executeUpdate("UPDATE supplier SET name = ? WHERE supplier_id = ?",
+                                         readText("New name"), id);
+         else if (choice == 2)
+            changed = esql.executeUpdate("UPDATE supplier SET supplier_phone = ? WHERE supplier_id = ?",
+                                         readPhone("New phone"), id);
+         else if (choice == 3)
+            changed = esql.executeUpdate("UPDATE supplier SET supplier_email = ? WHERE supplier_id = ?",
+                                         readEmail("New email"), id);
+         else { System.out.println("Unrecognized choice!"); return; }
+         System.out.println(changed == 0 ? "\tNo matching record." : "\tSupplier updated.");
+      }catch(Exception e){
+         printError(e);
+      }
+   }
+
+   static void DeleteSupplier(EmbeddedSQL esql){
+      try{
+         showSupplierDetails(esql, "%");
+         int id = readInt("Supplier id");
+         if (esql.queryInt("SELECT COUNT(*) FROM supplier WHERE supplier_id = ?", id) == 0) {
+            System.out.println("\tNo supplier with that id."); return;
+         }
+         if (stillReferenced(esql, "supplier " + id, id,
+               "item",           "SELECT COUNT(*) FROM item WHERE supplier_id = ?",
+               "purchase order", "SELECT COUNT(*) FROM purchaseorder WHERE supplier_id = ?"))
+            return;
+         if (!readYesNo("Delete supplier " + id + "?")) return;
+         esql.executeUpdate("DELETE FROM supplier WHERE supplier_id = ?", id);
+         System.out.println("\tSupplier deleted.");
+      }catch(Exception e){
+         printError(e);
+      }
+   }
+
+   // ---------- Locations ----------
+
+   static int showLocationDetails(EmbeddedSQL esql, String pattern) throws SQLException {
+      return esql.executeQuery(
+         "SELECT loc.location_id, loc.name, loc.location_type AS type, " +
+         "       (SELECT COALESCE(SUM(inv.quantity), 0) FROM inventory inv " +
+         "         WHERE inv.location_id = loc.location_id) AS units_on_hand, " +
+         "       (SELECT COUNT(*) FROM parlevel p WHERE p.location_id = loc.location_id) AS par_items " +
+         "FROM location loc WHERE loc.name ILIKE ? ORDER BY loc.location_id", pattern);
+   }
+
+   static void SearchLocation(EmbeddedSQL esql){
+      try{
+         printCount(showLocationDetails(esql, readSearchText("Location name")));
+      }catch(Exception e){
+         printError(e);
+      }
+   }
+
+   static void InsertLocation(EmbeddedSQL esql){
+      try{
+         String name = readText("Location name");
+         System.out.println("\t  1. Central pharmacy");
+         System.out.println("\t  2. Unit cabinet");
+         int t = readChoice();
+         if (t != 1 && t != 2) { System.out.println("Unrecognized choice!"); return; }
+         String type = (t == 1) ? "central" : "unit_cabinet";
+         // Restocking always draws from the one central location.
+         if (t == 1 && esql.queryInt("SELECT COUNT(*) FROM location WHERE location_type = 'central'") > 0) {
+            System.out.println("\tRefused: there is already a central pharmacy; restocking draws from only one.");
+            return;
+         }
+         int id = esql.nextId("location", "location_id");
+         esql.executeUpdate(
+            "INSERT INTO location (location_id, name, location_type) VALUES (?, ?, ?)", id, name, type);
+         System.out.println("\tLocation " + id + " '" + name + "' (" + type + ") added.");
+      }catch(Exception e){
+         printError(e);   // duplicate name -> unique violation
+      }
+   }
+
+   static void UpdateLocation(EmbeddedSQL esql){
+      try{
+         // Only the name can change: switching central <-> cabinet would break restocking.
+         showLocationDetails(esql, "%");
+         int id = readInt("Location id");
+         String name = readText("New name");
+         int changed = esql.executeUpdate("UPDATE location SET name = ? WHERE location_id = ?", name, id);
+         System.out.println(changed == 0 ? "\tNo location with that id." : "\tLocation renamed.");
+      }catch(Exception e){
+         printError(e);
+      }
+   }
+
+   static void DeleteLocation(EmbeddedSQL esql){
+      try{
+         showLocationDetails(esql, "%");
+         int id = readInt("Location id");
+         if (esql.queryInt("SELECT COUNT(*) FROM location WHERE location_id = ?", id) == 0) {
+            System.out.println("\tNo location with that id."); return;
+         }
+         if (stillReferenced(esql, "location " + id, id,
+               "inventory record", "SELECT COUNT(*) FROM inventory WHERE location_id = ?",
+               "transfer",         "SELECT COUNT(*) FROM transfer WHERE location_id = ?",
+               "par level",        "SELECT COUNT(*) FROM parlevel WHERE location_id = ?"))
+            return;
+         if (!readYesNo("Delete location " + id + "?")) return;
+         esql.executeUpdate("DELETE FROM location WHERE location_id = ?", id);
+         System.out.println("\tLocation deleted.");
+      }catch(Exception e){
+         printError(e);
+      }
+   }
+
+   // ---------- Par levels ----------
+
+   /** Par levels with current unexpired stock; locationId 0 = all locations. */
+   static int showParLevels(EmbeddedSQL esql, int locationId) throws SQLException {
+      return esql.executeQuery(
+         "SELECT p.location_id, loc.name AS location, p.item_id, i.name AS item, " +
+         "       p.min_lvl, p.target_lvl, " + ON_HAND_SUBQUERY + " AS on_hand " +
+         "FROM parlevel p " +
+         "JOIN location loc ON loc.location_id = p.location_id " +
+         "JOIN item i       ON i.item_id = p.item_id " +
+         "WHERE (? = 0 OR p.location_id = ?) " +
+         "ORDER BY loc.name, i.name", locationId, locationId);
+   }
+
+   /** Reads a minimum and a target with target >= minimum. Returns {min, target}. */
+   static int[] readMinTarget() throws Exception {
+      while (true) {
+         int min = readNonNegative("Minimum level");
+         int target = readNonNegative("Target level");
+         if (target >= min) return new int[]{ min, target };
+         System.out.println("\tThe target level must be at least the minimum level.");
+      }
+   }
+
+   static void SearchParLevel(EmbeddedSQL esql){
+      try{
+         showLocations(esql);
+         int locId = readInt("Location id (0 = all locations)");
+         printCount(showParLevels(esql, locId));
+      }catch(Exception e){
+         printError(e);
+      }
+   }
+
+   static void InsertParLevel(EmbeddedSQL esql){
+      try{
+         showLocations(esql);
+         int locId = readInt("Location id");
+         if (esql.queryInt("SELECT COUNT(*) FROM location WHERE location_id = ?", locId) == 0) {
+            System.out.println("\tNo location with that id."); return;
+         }
+         esql.executeQuery(
+            "SELECT i.item_id, i.name, c.category_name FROM item i " +
+            "JOIN category c ON c.category_id = i.category_id " +
+            "WHERE NOT EXISTS (SELECT 1 FROM parlevel p WHERE p.item_id = i.item_id AND p.location_id = ?) " +
+            "ORDER BY i.item_id", locId);
+         int itemId = readInt("Item id");
+         if (esql.queryInt("SELECT COUNT(*) FROM item WHERE item_id = ?", itemId) == 0) {
+            System.out.println("\tNo item with that id."); return;
+         }
+         if (esql.queryInt("SELECT COUNT(*) FROM parlevel WHERE item_id = ? AND location_id = ?", itemId, locId) > 0) {
+            System.out.println("\tThat item already has a par level at this location; use Update instead."); return;
+         }
+         int[] lv = readMinTarget();
+         esql.executeUpdate(
+            "INSERT INTO parlevel (min_lvl, target_lvl, item_id, location_id) VALUES (?, ?, ?, ?)",
+            lv[0], lv[1], itemId, locId);
+         System.out.println("\tPar level set: min " + lv[0] + ", target " + lv[1] + ".");
+      }catch(Exception e){
+         printError(e);
+      }
+   }
+
+   static void UpdateParLevel(EmbeddedSQL esql){
+      try{
+         showLocations(esql);
+         int locId = readInt("Location id");
+         if (showParLevels(esql, locId) == 0 || locId == 0) {
+            System.out.println("\tNo par levels at that location."); return;
+         }
+         int itemId = readInt("Item id");
+         int[] lv = readMinTarget();
+         int changed = esql.executeUpdate(
+            "UPDATE parlevel SET min_lvl = ?, target_lvl = ? WHERE item_id = ? AND location_id = ?",
+            lv[0], lv[1], itemId, locId);
+         System.out.println(changed == 0 ? "\tThat item has no par level at this location."
+                                         : "\tPar level updated.");
+      }catch(Exception e){
+         printError(e);
+      }
+   }
+
+   static void DeleteParLevel(EmbeddedSQL esql){
+      try{
+         showLocations(esql);
+         int locId = readInt("Location id");
+         if (showParLevels(esql, locId) == 0 || locId == 0) {
+            System.out.println("\tNo par levels at that location."); return;
+         }
+         int itemId = readInt("Item id");
+         if (!readYesNo("Stop tracking a par level for item " + itemId + " at location " + locId + "?")) return;
+         int changed = esql.executeUpdate(
+            "DELETE FROM parlevel WHERE item_id = ? AND location_id = ?", itemId, locId);
+         System.out.println(changed == 0 ? "\tThat item has no par level at this location."
+                                         : "\tPar level deleted.");
       }catch(Exception e){
          printError(e);
       }
@@ -1212,8 +1614,196 @@ public class EmbeddedSQL {
       }
    }
 
-   /** 12. Administrators only: create a pending purchase order with one or more items. */
-   public static void PlaceOrder(EmbeddedSQL esql){
+   /** 12. Administrators only: place, receive, cancel and view purchase orders. */
+   public static void ManageOrders(EmbeddedSQL esql){
+      if (!esql.isAdmin()) { denied("only Administrators can manage purchase orders"); return; }
+      System.out.println("\nPURCHASE ORDERS");
+      System.out.println("  1. Place a new order");
+      System.out.println("  2. Receive a pending order");
+      System.out.println("  3. Cancel a pending order");
+      System.out.println("  4. View all orders");
+      System.out.println("  0. < Back");
+      switch (readChoice()) {
+         case 1: PlaceOrder(esql); break;
+         case 2: ReceiveOrder(esql); break;
+         case 3: CancelOrder(esql); break;
+         case 4: ViewOrders(esql); break;
+         case 0: break;
+         default: System.out.println("Unrecognized choice!");
+      }
+   }
+
+   /** Pending orders, with how many items and units are on each. */
+   static int showPendingOrders(EmbeddedSQL esql) throws SQLException {
+      return esql.executeQuery(
+         "SELECT po.po_id, s.name AS supplier, po.order_date, po.expected_date, " +
+         "       COUNT(pol.item_id) AS items, COALESCE(SUM(pol.quantity_ordered), 0) AS units " +
+         "FROM purchaseorder po " +
+         "JOIN supplier s ON s.supplier_id = po.supplier_id " +
+         "LEFT JOIN purchaseorderline pol ON pol.po_id = po.po_id " +
+         "WHERE po.status = 'pending' " +
+         "GROUP BY po.po_id, s.name, po.order_date, po.expected_date " +
+         "ORDER BY po.expected_date, po.po_id");
+   }
+
+   /** Every order with its status, and whether a received order arrived late. */
+   static void ViewOrders(EmbeddedSQL esql){
+      try{
+         int rows = esql.executeQuery(
+            "SELECT po.po_id, s.name AS supplier, po.status, po.order_date, po.expected_date, " +
+            "       po.received_date, " +
+            "       CASE WHEN po.status = 'received' AND po.received_date > po.expected_date " +
+            "            THEN 'LATE ' || (po.received_date - po.expected_date) || ' days' " +
+            "            WHEN po.status = 'received' THEN 'on time' " +
+            "            WHEN po.status = 'pending' AND po.expected_date < CURRENT_DATE THEN 'overdue' " +
+            "            ELSE '' END AS delivery, " +
+            "       st.name AS ordered_by " +
+            "FROM purchaseorder po " +
+            "JOIN supplier s ON s.supplier_id = po.supplier_id " +
+            "JOIN staff st   ON st.staff_id = po.staff_id " +
+            "ORDER BY po.order_date DESC, po.po_id DESC");
+         printCount(rows);
+      }catch(Exception e){
+         printError(e);
+      }
+   }
+
+   /** One lot to be created when an order is received. */
+   static class ReceivedLot {
+      int itemId, qty; String lotNumber; java.sql.Date exp; BigDecimal cost;
+   }
+
+   /**
+    * Receives a pending order: for each item still owed, records the lot(s) that came in,
+    * puts them into Central Pharmacy, and marks the order received with its received date.
+    * Everything is saved in one transaction.
+    */
+   static void ReceiveOrder(EmbeddedSQL esql){
+      try{
+         if (showPendingOrders(esql) == 0) { System.out.println("\tNo pending orders."); return; }
+         int poId = readInt("Purchase order id to receive");
+         if (esql.queryInt("SELECT COUNT(*) FROM purchaseorder WHERE po_id = ? AND status = 'pending'", poId) == 0) {
+            System.out.println("\tThat is not a pending order."); return;
+         }
+         int centralId = esql.queryInt(
+            "SELECT location_id FROM location WHERE location_type = 'central' ORDER BY location_id LIMIT 1");
+         if (centralId == 0) { System.out.println("\tThere is no Central Pharmacy location to receive into."); return; }
+
+         java.sql.Date received = readYesNo("Received today?")
+            ? new java.sql.Date(System.currentTimeMillis())
+            : readDate("Received date");
+         if (received.toLocalDate().isAfter(java.time.LocalDate.now())) {
+            System.out.println("\tThe received date cannot be in the future."); return;
+         }
+
+         // Items on the order and how many units are still owed (lots may already exist for some).
+         List<int[]> owed = new ArrayList<>();   // {item_id, units still owed}
+         List<String> names = new ArrayList<>();
+         try (PreparedStatement stmt = esql.prepare(
+                 "SELECT pol.item_id, i.name, pol.quantity_ordered - " +
+                 "       COALESCE((SELECT SUM(lt.quantity_received) FROM lot lt " +
+                 "                  WHERE lt.po_id = pol.po_id AND lt.item_id = pol.item_id), 0) " +
+                 "FROM purchaseorderline pol JOIN item i ON i.item_id = pol.item_id " +
+                 "WHERE pol.po_id = ? ORDER BY pol.item_id", poId);
+              ResultSet rs = stmt.executeQuery()) {
+            while (rs.next()) {
+               owed.add(new int[]{ rs.getInt(1), rs.getInt(3) });
+               names.add(rs.getString(2));
+            }
+         }
+
+         List<ReceivedLot> lots = new ArrayList<>();
+         java.util.Set<String> lotNumbers = new java.util.HashSet<>();
+         for (int k = 0; k < owed.size(); k++) {
+            int itemId = owed.get(k)[0], remaining = owed.get(k)[1];
+            System.out.println("\n\tItem " + itemId + " - " + names.get(k) + ": " +
+                               Math.max(remaining, 0) + " unit(s) still owed");
+            if (remaining <= 0) { System.out.println("\tAlready fully received, skipping."); continue; }
+            BigDecimal listCost = esql.queryMoney("SELECT unit_cost FROM item WHERE item_id = ?", itemId);
+            // An item may arrive in more than one lot.
+            while (remaining > 0) {
+               int qty = readInt("Units received in this lot (0 = none / no more)");
+               if (qty == 0) break;
+               if (qty < 0)          { System.out.println("\tQuantity cannot be negative."); continue; }
+               if (qty > remaining)  { System.out.println("\tOnly " + remaining + " unit(s) are still owed."); continue; }
+               String lotNumber = readText("Lot number");
+               if (lotNumbers.contains(lotNumber) ||
+                   esql.queryInt("SELECT COUNT(*) FROM lot WHERE lot_number = ?", lotNumber) > 0) {
+                  System.out.println("\tLot number " + lotNumber + " already exists."); continue;
+               }
+               java.sql.Date exp = readDate("Expiration date");
+               if (!exp.after(received)) {
+                  System.out.println("\tThat lot would already be expired when received."); continue;
+               }
+               BigDecimal cost = readYesNo("Unit cost $" + listCost + " (the item's list price)?")
+                  ? listCost : readMoney("Unit cost");
+               if (cost.signum() < 0) { System.out.println("\tUnit cost cannot be negative."); continue; }
+
+               ReceivedLot lot = new ReceivedLot();
+               lot.itemId = itemId; lot.qty = qty; lot.lotNumber = lotNumber; lot.exp = exp; lot.cost = cost;
+               lots.add(lot);
+               lotNumbers.add(lotNumber);
+               remaining -= qty;
+            }
+            if (remaining > 0)
+               System.out.println("\tNote: " + remaining + " unit(s) of this item were not delivered.");
+         }
+         if (lots.isEmpty() &&
+             esql.queryInt("SELECT COUNT(*) FROM lot WHERE po_id = ?", poId) == 0) {
+            System.out.println("\tNothing was received, so the order stays pending."); return;
+         }
+         if (!readYesNo("Mark order " + poId + " as received on " + received + "?")) return;
+
+         esql.inTransaction(() -> {
+            // status = 'pending' guards against someone else receiving or cancelling it meanwhile
+            int changed = esql.executeUpdate(
+               "UPDATE purchaseorder SET status = 'received', received_date = ? " +
+               "WHERE po_id = ? AND status = 'pending'", received, poId);
+            if (changed == 0) throw new SQLException("Order " + poId + " is no longer pending.");
+            for (ReceivedLot lot : lots) {
+               int lotId = esql.nextId("lot", "lot_id");
+               esql.executeUpdate(
+                  "INSERT INTO lot (lot_id, lot_number, exp_date, quantity_received, unit_cost, item_id, po_id) " +
+                  "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                  lotId, lot.lotNumber, lot.exp, lot.qty, lot.cost, lot.itemId, poId);
+               esql.executeUpdate(
+                  "INSERT INTO inventory (location_id, lot_id, quantity) VALUES (?, ?, ?)",
+                  centralId, lotId, lot.qty);
+            }
+         });
+         System.out.println("\tOrder " + poId + " received: " + lots.size() +
+                            " lot(s) added to Central Pharmacy.");
+         if (esql.queryInt("SELECT COUNT(*) FROM purchaseorder WHERE po_id = ? AND received_date > expected_date", poId) > 0)
+            System.out.println("\tNote: this order arrived after its expected date.");
+      }catch(Exception e){
+         printError(e);
+      }
+   }
+
+   /** Cancels a pending order. Refused if any lot has already been received against it. */
+   static void CancelOrder(EmbeddedSQL esql){
+      try{
+         if (showPendingOrders(esql) == 0) { System.out.println("\tNo pending orders."); return; }
+         int poId = readInt("Purchase order id to cancel");
+         if (esql.queryInt("SELECT COUNT(*) FROM purchaseorder WHERE po_id = ? AND status = 'pending'", poId) == 0) {
+            System.out.println("\tOnly pending orders can be cancelled (received or cancelled orders cannot)."); return;
+         }
+         int lotsReceived = esql.queryInt("SELECT COUNT(*) FROM lot WHERE po_id = ?", poId);
+         if (lotsReceived > 0) {
+            System.out.println("\tRefused: " + lotsReceived + " lot(s) have already been received on this order. " +
+                               "Receive it instead."); return;
+         }
+         if (!readYesNo("Cancel order " + poId + "?")) return;
+         int changed = esql.executeUpdate(
+            "UPDATE purchaseorder SET status = 'cancelled' WHERE po_id = ? AND status = 'pending'", poId);
+         System.out.println(changed == 0 ? "\tOrder is no longer pending." : "\tOrder " + poId + " cancelled.");
+      }catch(Exception e){
+         printError(e);
+      }
+   }
+
+   /** Administrators only: create a pending purchase order with one or more items. */
+   static void PlaceOrder(EmbeddedSQL esql){
       try{
          showSuppliers(esql);
          int supplierId = readInt("Supplier id");
