@@ -219,9 +219,9 @@ public class EmbeddedSQL {
          Login(esql);
 
          // Permissions:
-         //   Student Assistant : search, reports, restock, remove
-         //   Medical Staff     : everything except managing staff and placing orders
-         //   Administrator     : everything
+         //   Student Assistant : insert / delete inventory, search, reports, restock, remove
+         //   Medical Staff     : search, reports, restock, remove
+         //   Administrator     : everything (only role that can update records)
          boolean keepon = true;
          while(keepon) {
             boolean student = esql.isStudent();
@@ -229,12 +229,12 @@ public class EmbeddedSQL {
             boolean medicalstaff = esql.isMedicalStaff();
             System.out.println("\nMAIN MENU   (logged in as " + esql.currentStaffName +
                                " - " + esql.currentRole + ")");
-            System.out.println("---------");
-            Sytem.out.println("RECORDS");
-            if (!medicalstaff) System.out.println("0. Insert Records");
+            System.out.println("---------"); 
+            System.out.println("RECORDS");
+            if (student || admin) System.out.println("0. Insert Records");
             System.out.println("1. Search and Retrieve Records");
-            if (!medicalstaff) System.out.println("2. Update Records");
-            if (admin) System.out.println("3. Delete Records");
+            if (admin) System.out.println("2. Update Records");
+            if (student || admin) System.out.println("3. Delete Records");
             System.out.println("REPORTS");
             System.out.println("4. Inventory summary by location");
             System.out.println("5. Items below par level (need restocking)");
@@ -250,9 +250,17 @@ public class EmbeddedSQL {
             System.out.println("14. < EXIT");
 
             int choice = readChoice();
-            // Students may not change records directly; only through restock / remove
-            if (student && (choice == 0 || choice == 2 || choice == 3)) {
-               denied("Student Assistants can only restock and remove items");
+            // Options hidden from the menu are also refused if typed in.
+            if (choice == 0 && !(student || admin)) {
+               denied("only Administrators and Student Assistants can insert records");
+               continue;
+            }
+            if (choice == 2 && !admin) {
+               denied("only Administrators can update records");
+               continue;
+            }
+            if (choice == 3 && !(student || admin)) {
+               denied("only Administrators and Student Assistants can delete records");
                continue;
             }
             switch (choice){
@@ -411,7 +419,7 @@ public class EmbeddedSQL {
    // ==================================================================
    public static void InsertRecords(EmbeddedSQL esql){
       switch (readArea("INSERT RECORDS")) {
-         case 1: if(esql.isStudent()) || (esql.isAdmin()) InsertInventory(esql);
+         case 1: if(esql.isStudent() || esql.isAdmin()) InsertInventory(esql);
          else denied("Only Students or Admin can manage inventory");
           break;
          case 2: if (esql.isAdmin()) InsertCategoryItem(esql); 
@@ -660,8 +668,9 @@ public class EmbeddedSQL {
    // ==================================================================
    public static void UpdateRecords(EmbeddedSQL esql){
       switch (readArea("UPDATE RECORDS")) {
-         case 1: if (!esql.isMedicalStaff()) UpdateInventory(esql); 
-            else denied (" only Administrators or Student Staff can manage inventory")
+         case 1:
+            if (esql.isAdmin()) UpdateInventory(esql);
+            else denied("only Administrators can update inventory");
             break;
          case 2: 
             if (esql.isAdmin()) UpdateItem(esql);
@@ -756,8 +765,14 @@ public class EmbeddedSQL {
    // ==================================================================
    public static void DeleteRecords(EmbeddedSQL esql){
       switch (readArea("DELETE RECORDS")) {
-         case 1: DeleteInventory(esql); break;
-         case 2: DeleteCategoryItem(esql); break;
+         case 1:
+            if (esql.isStudent() || esql.isAdmin()) DeleteInventory(esql);
+            else denied("only Administrators and Student Assistants can delete inventory");
+            break;
+         case 2:
+            if (esql.isAdmin()) DeleteCategoryItem(esql);
+            else denied("only Administrators can delete items and categories");
+            break;
          case 3:
             if (esql.isAdmin()) DeleteStaff(esql);
             else denied("only Administrators can manage staff");
