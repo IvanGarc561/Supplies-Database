@@ -484,64 +484,24 @@ public class EmbeddedSQL {
       }
    }
 
+   /**
+    * Records an existing lot at a location where it is not yet stocked.
+    * New lots only enter the system by receiving a purchase order (menu 12).
+    */
    static void InsertInventory(EmbeddedSQL esql){
-      System.out.println("\n  1. Receive a new lot into a location");
-      System.out.println("  2. Stock an existing lot in another location");
-      int choice = readChoice();
       try{
-         if (choice == 1) {
-            // A lot must come from an item ordered on a purchase order.
-            System.out.println("\nOrdered items not fully received yet (po_id, item_id):");
-            esql.executeQuery(
-               "SELECT pol.po_id, po.status, pol.item_id, i.name AS item, pol.quantity_ordered " +
-               "FROM purchaseorderline pol " +
-               "JOIN purchaseorder po ON po.po_id = pol.po_id " +
-               "JOIN item i ON i.item_id = pol.item_id " +
-               "WHERE po.status <> 'cancelled' " +
-               "ORDER BY pol.po_id, pol.item_id");
-            int poId   = readInt("Purchase order id");
-            int itemId = readInt("Item id");
-            String lotNumber = readText("Lot number");
-            java.sql.Date exp = readDate("Expiration date");
-            int qty = readPositive("Quantity received");
-            BigDecimal cost = readMoney("Unit cost");
-            showLocations(esql);
-            int locId = readInt("Location id to store it in");
-
-            // Lot and its inventory row are saved together or not at all.
-            esql._connection.setAutoCommit(false);
-            try {
-               int lotId = esql.nextId("lot", "lot_id");
-               esql.executeUpdate(
-                  "INSERT INTO lot (lot_id, lot_number, exp_date, quantity_received, unit_cost, item_id, po_id) " +
-                  "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                  lotId, lotNumber, exp, qty, cost, itemId, poId);
-               esql.executeUpdate(
-                  "INSERT INTO inventory (location_id, lot_id, quantity) VALUES (?, ?, ?)",
-                  locId, lotId, qty);
-               esql._connection.commit();
-               System.out.println("\tLot " + lotId + " added with " + qty + " units at location " + locId + ".");
-            } catch (Exception e) {
-               esql._connection.rollback();
-               throw e;
-            } finally {
-               esql._connection.setAutoCommit(true);
-            }
-         } else if (choice == 2) {
-            esql.executeQuery(
-               "SELECT lt.lot_id, lt.lot_number, i.name AS item, lt.exp_date " +
-               "FROM lot lt JOIN item i ON i.item_id = lt.item_id ORDER BY lt.lot_id");
-            int lotId = readInt("Lot id");
-            showLocations(esql);
-            int locId = readInt("Location id");
-            int qty = readPositive("Quantity");
-            esql.executeUpdate(
-               "INSERT INTO inventory (location_id, lot_id, quantity) VALUES (?, ?, ?)",
-               locId, lotId, qty);
-            System.out.println("\tInventory record added.");
-         } else {
-            System.out.println("Unrecognized choice!");
-         }
+         System.out.println("\nSTOCK AN EXISTING LOT IN ANOTHER LOCATION");
+         esql.executeQuery(
+            "SELECT lt.lot_id, lt.lot_number, i.name AS item, lt.exp_date " +
+            "FROM lot lt JOIN item i ON i.item_id = lt.item_id ORDER BY lt.lot_id");
+         int lotId = readInt("Lot id");
+         showLocations(esql);
+         int locId = readInt("Location id");
+         int qty = readPositive("Quantity");
+         esql.executeUpdate(
+            "INSERT INTO inventory (location_id, lot_id, quantity) VALUES (?, ?, ?)",
+            locId, lotId, qty);
+         System.out.println("\tInventory record added.");
       }catch(Exception e){
          printError(e);
       }
