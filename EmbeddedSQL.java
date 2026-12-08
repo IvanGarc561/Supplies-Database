@@ -366,9 +366,21 @@ public class EmbeddedSQL {
       }
    }
 
+   static int readPositive(String prompt) throws Exception {
+      while (true) {
+         int n = readInt(prompt);
+         if (n > 0) return n;
+         System.out.println("\tThe value must be greater than zero.");
+      }
+   }
+
    static BigDecimal readMoney(String prompt) throws Exception {
       while (true) {
-         try { return new BigDecimal(readText(prompt)); }
+         try {
+            BigDecimal amount = new BigDecimal(readText(prompt));
+            if (amount.signum() >= 0) return amount;
+            System.out.println("\tThe amount cannot be negative.");
+         }
          catch (NumberFormatException e) { System.out.println("\tPlease enter a number like 0.25"); }
       }
    }
@@ -491,7 +503,7 @@ public class EmbeddedSQL {
             int itemId = readInt("Item id");
             String lotNumber = readText("Lot number");
             java.sql.Date exp = readDate("Expiration date");
-            int qty = readInt("Quantity received");
+            int qty = readPositive("Quantity received");
             BigDecimal cost = readMoney("Unit cost");
             showLocations(esql);
             int locId = readInt("Location id to store it in");
@@ -522,7 +534,7 @@ public class EmbeddedSQL {
             int lotId = readInt("Lot id");
             showLocations(esql);
             int locId = readInt("Location id");
-            int qty = readInt("Quantity");
+            int qty = readPositive("Quantity");
             esql.executeUpdate(
                "INSERT INTO inventory (location_id, lot_id, quantity) VALUES (?, ?, ?)",
                locId, lotId, qty);
@@ -746,7 +758,7 @@ public class EmbeddedSQL {
             "WHERE inv.location_id = ? ORDER BY lt.lot_id", locId);
          if (rows == 0) { System.out.println("\tNo inventory at that location."); return; }
          int lotId = readInt("Lot id");
-         int qty = readInt("New quantity");
+         int qty = readNonNegative("New quantity");
          int changed = esql.executeUpdate(
             "UPDATE inventory SET quantity = ? WHERE location_id = ? AND lot_id = ?",
             qty, locId, lotId);
