@@ -1,0 +1,397 @@
+
+================================================================
+STEP 1: drop the secondary indexes (primary keys are kept)
+================================================================
+
+================================================================
+STEP 2: load a large dataset
+================================================================
+ setseed 
+---------
+ 
+(1 row)
+
+Time: 0.155 ms
+Time: 1.483 ms
+Time: 31.971 ms
+Time: 1366.515 ms (00:01.367)
+Time: 4030.322 ms (00:04.030)
+Time: 7966.064 ms (00:07.966)
+Time: 9778.660 ms (00:09.779)
+Time: 19181.560 ms (00:19.182)
+Time: 15794.151 ms (00:15.794)
+
+Row counts after loading:
+    table_name     |  rows   
+-------------------+---------
+ location          |     200
+ item              |    2018
+ purchaseorder     |  100008
+ purchaseorderline |  285024
+ lot               |  285021
+ inventory         |  570038
+ transfer          | 1000021
+ transferline      | 1000031
+(8 rows)
+
+
+How selective each query is:
+ lots_next_30d | lots_expired_or_30d | lots_total | transfers_loc37_7d | transfers_total 
+---------------+---------------------+------------+--------------------+-----------------
+          8086 |              128637 |     285021 |                 24 |         1000021
+(1 row)
+
+
+================================================================
+STEP 3: BEFORE indexing
+================================================================
+
+---- Q1 (Report 7: last 7 days of transfers at location 37) - NO INDEX ----
+                                                                                        QUERY PLAN                                                                                         
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Merge  (cost=16910.86..16914.59 rows=32 width=132) (actual time=36.137..41.259 rows=24 loops=1)
+   Workers Planned: 2
+   Workers Launched: 2
+   Buffers: shared hit=4975 read=2820
+   ->  Sort  (cost=15910.84..15910.88 rows=16 width=132) (actual time=33.015..33.018 rows=8 loops=3)
+         Sort Key: t.transfer_time DESC, i.name
+         Sort Method: quicksort  Memory: 27kB
+         Buffers: shared hit=4975 read=2820
+         ->  Hash Join  (cost=4.49..15910.52 rows=16 width=132) (actual time=4.296..32.984 rows=8 loops=3)
+               Hash Cond: (st.role_id = r.role_id)
+               Buffers: shared hit=4945 read=2820
+               ->  Hash Join  (cost=3.42..15909.31 rows=16 width=89) (actual time=4.192..32.864 rows=8 loops=3)
+                     Hash Cond: (t.staff_id = st.staff_id)
+                     Buffers: shared hit=4858 read=2820
+                     ->  Nested Loop  (cost=2.31..15908.12 rows=16 width=77) (actual time=4.175..32.841 rows=8 loops=3)
+                           Buffers: shared hit=4855 read=2820
+                           ->  Hash Join  (cost=2.31..15835.96 rows=16 width=70) (actual time=4.165..32.728 rows=8 loops=3)
+                                 Hash Cond: (i.category_id = c.category_id)
+                                 Buffers: shared hit=4807 read=2820
+                                 ->  Nested Loop  (cost=1.12..15834.72 rows=16 width=61) (actual time=4.147..32.705 rows=8 loops=3)
+                                       Buffers: shared hit=4804 read=2820
+                                       ->  Nested Loop  (cost=0.85..15829.99 rows=16 width=42) (actual time=4.123..32.626 rows=8 loops=3)
+                                             Buffers: shared hit=4730 read=2820
+                                             ->  Nested Loop  (cost=0.42..15822.75 rows=16 width=31) (actual time=4.100..32.519 rows=8 loops=3)
+                                                   Buffers: shared hit=4632 read=2820
+                                                   ->  Parallel Seq Scan on transfer t  (cost=0.00..15687.51 rows=16 width=27) (actual time=4.068..32.397 rows=8 loops=3)
+                                                         Filter: ((location_id = 37) AND (transfer_time >= (CURRENT_DATE - 7)))
+                                                         Rows Removed by Filter: 333332
+                                                         Buffers: shared hit=4534 read=2820
+                                                   ->  Index Scan using transferline_pkey on transferline tl  (cost=0.42..8.44 rows=1 width=12) (actual time=0.013..0.014 rows=1 loops=24)
+                                                         Index Cond: (transfer_id = t.transfer_id)
+                                                         Buffers: shared hit=98
+                                             ->  Index Scan using lot_pkey on lot lt  (cost=0.42..0.45 rows=1 width=19) (actual time=0.012..0.012 rows=1 loops=24)
+                                                   Index Cond: (lot_id = tl.lot_id)
+                                                   Buffers: shared hit=98
+                                       ->  Index Scan using item_pkey on item i  (cost=0.28..0.30 rows=1 width=27) (actual time=0.009..0.009 rows=1 loops=24)
+                                             Index Cond: (item_id = lt.item_id)
+                                             Buffers: shared hit=74
+                                 ->  Hash  (cost=1.08..1.08 rows=8 width=17) (actual time=0.010..0.011 rows=8 loops=3)
+                                       Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                       Buffers: shared hit=3
+                                       ->  Seq Scan on category c  (cost=0.00..1.08 rows=8 width=17) (actual time=0.005..0.006 rows=8 loops=3)
+                                             Buffers: shared hit=3
+                           ->  Seq Scan on location loc  (cost=0.00..4.50 rows=1 width=15) (actual time=0.004..0.013 rows=1 loops=24)
+                                 Filter: (location_id = 37)
+                                 Rows Removed by Filter: 199
+                                 Buffers: shared hit=48
+                     ->  Hash  (cost=1.05..1.05 rows=5 width=20) (actual time=0.010..0.010 rows=5 loops=3)
+                           Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                           Buffers: shared hit=3
+                           ->  Seq Scan on staff st  (cost=0.00..1.05 rows=5 width=20) (actual time=0.007..0.008 rows=5 loops=3)
+                                 Buffers: shared hit=3
+               ->  Hash  (cost=1.03..1.03 rows=3 width=19) (actual time=0.014..0.014 rows=3 loops=3)
+                     Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                     Buffers: shared hit=3
+                     ->  Seq Scan on role r  (cost=0.00..1.03 rows=3 width=19) (actual time=0.010..0.011 rows=3 loops=3)
+                           Buffers: shared hit=3
+ Planning time: 1.099 ms
+ Execution time: 41.327 ms
+(59 rows)
+
+
+---- Q2 (lots expiring in the next 30 days, not yet expired) - NO INDEX ----
+                                                                         QUERY PLAN                                                                          
+-------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Merge  (cost=17089.43..18538.30 rows=12418 width=65) (actual time=123.243..134.871 rows=15636 loops=1)
+   Workers Planned: 2
+   Workers Launched: 2
+   Buffers: shared hit=10493
+   ->  Sort  (cost=16089.40..16104.93 rows=6209 width=65) (actual time=120.115..120.407 rows=5212 loops=3)
+         Sort Key: lt.exp_date, loc.name
+         Sort Method: quicksort  Memory: 1036kB
+         Buffers: shared hit=10493
+         ->  Hash Join  (cost=8964.08..15698.23 rows=6209 width=65) (actual time=75.892..114.579 rows=5212 loops=3)
+               Hash Cond: (inv.location_id = loc.location_id)
+               Buffers: shared hit=10381
+               ->  Hash Join  (cost=8957.58..15628.52 rows=6209 width=48) (actual time=75.767..112.461 rows=5212 loops=3)
+                     Hash Cond: (lt.item_id = i.item_id)
+                     Buffers: shared hit=10291
+                     ->  Hash Join  (cost=8885.17..15539.78 rows=6209 width=33) (actual time=75.220..110.725 rows=5212 loops=3)
+                           Hash Cond: (inv.lot_id = lt.lot_id)
+                           Buffers: shared hit=10210
+                           ->  Parallel Seq Scan on inventory inv  (cost=0.00..6050.95 rows=229963 width=12) (actual time=0.008..19.255 rows=183837 loops=3)
+                                 Filter: (quantity > 0)
+                                 Rows Removed by Filter: 6176
+                                 Buffers: shared hit=3082
+                           ->  Hash  (cost=8788.97..8788.97 rows=7696 width=29) (actual time=75.159..75.159 rows=8086 loops=3)
+                                 Buckets: 8192  Batches: 1  Memory Usage: 570kB
+                                 Buffers: shared hit=7128
+                                 ->  Seq Scan on lot lt  (cost=0.00..8788.97 rows=7696 width=29) (actual time=0.017..73.659 rows=8086 loops=3)
+                                       Filter: ((exp_date >= CURRENT_DATE) AND (exp_date <= (CURRENT_DATE + 30)))
+                                       Rows Removed by Filter: 276935
+                                       Buffers: shared hit=7128
+                     ->  Hash  (cost=47.18..47.18 rows=2018 width=23) (actual time=0.537..0.537 rows=2018 loops=3)
+                           Buckets: 2048  Batches: 1  Memory Usage: 127kB
+                           Buffers: shared hit=81
+                           ->  Seq Scan on item i  (cost=0.00..47.18 rows=2018 width=23) (actual time=0.005..0.271 rows=2018 loops=3)
+                                 Buffers: shared hit=81
+               ->  Hash  (cost=4.00..4.00 rows=200 width=15) (actual time=0.061..0.061 rows=200 loops=3)
+                     Buckets: 1024  Batches: 1  Memory Usage: 18kB
+                     Buffers: shared hit=6
+                     ->  Seq Scan on location loc  (cost=0.00..4.00 rows=200 width=15) (actual time=0.009..0.029 rows=200 loops=3)
+                           Buffers: shared hit=6
+ Planning time: 0.396 ms
+ Execution time: 135.389 ms
+(40 rows)
+
+
+---- Q3 (Report 9: expired + expiring within 30 days) - NO INDEX ----
+                                                                         QUERY PLAN                                                                          
+-------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Merge  (cost=38268.39..62297.10 rows=205946 width=97) (actual time=333.548..502.864 rows=248908 loops=1)
+   Workers Planned: 2
+   Workers Launched: 2
+   Buffers: shared hit=10551, temp read=5915 written=5904
+   ->  Sort  (cost=37268.37..37525.80 rows=102973 width=97) (actual time=322.501..351.440 rows=82969 loops=3)
+         Sort Key: lt.exp_date, loc.name
+         Sort Method: external merge  Disk: 7136kB
+         Buffers: shared hit=10551, temp read=5915 written=5904
+         ->  Hash Join  (cost=9911.11..23063.38 rows=102973 width=97) (actual time=87.443..229.517 rows=82969 loops=3)
+               Hash Cond: (inv.location_id = loc.location_id)
+               Buffers: shared hit=10439, temp read=3480 written=3462
+               ->  Hash Join  (cost=9904.61..19949.09 rows=102973 width=48) (actual time=87.324..186.940 rows=82969 loops=3)
+                     Hash Cond: (lt.item_id = i.item_id)
+                     Buffers: shared hit=10349, temp read=3480 written=3462
+                     ->  Hash Join  (cost=9832.20..19605.82 rows=102973 width=33) (actual time=86.787..170.502 rows=82969 loops=3)
+                           Hash Cond: (inv.lot_id = lt.lot_id)
+                           Buffers: shared hit=10268, temp read=3480 written=3462
+                           ->  Parallel Seq Scan on inventory inv  (cost=0.00..6050.95 rows=229963 width=12) (actual time=0.008..24.585 rows=183837 loops=3)
+                                 Filter: (quantity > 0)
+                                 Rows Removed by Filter: 6176
+                                 Buffers: shared hit=3082
+                           ->  Hash  (cost=7363.87..7363.87 rows=127627 width=29) (actual time=86.491..86.491 rows=128637 loops=3)
+                                 Buckets: 65536  Batches: 4  Memory Usage: 2518kB
+                                 Buffers: shared hit=7128, temp written=1833
+                                 ->  Seq Scan on lot lt  (cost=0.00..7363.87 rows=127627 width=29) (actual time=0.015..62.887 rows=128637 loops=3)
+                                       Filter: (exp_date <= (CURRENT_DATE + 30))
+                                       Rows Removed by Filter: 156384
+                                       Buffers: shared hit=7128
+                     ->  Hash  (cost=47.18..47.18 rows=2018 width=23) (actual time=0.529..0.530 rows=2018 loops=3)
+                           Buckets: 2048  Batches: 1  Memory Usage: 127kB
+                           Buffers: shared hit=81
+                           ->  Seq Scan on item i  (cost=0.00..47.18 rows=2018 width=23) (actual time=0.005..0.271 rows=2018 loops=3)
+                                 Buffers: shared hit=81
+               ->  Hash  (cost=4.00..4.00 rows=200 width=15) (actual time=0.058..0.059 rows=200 loops=3)
+                     Buckets: 1024  Batches: 1  Memory Usage: 18kB
+                     Buffers: shared hit=6
+                     ->  Seq Scan on location loc  (cost=0.00..4.00 rows=200 width=15) (actual time=0.009..0.030 rows=200 loops=3)
+                           Buffers: shared hit=6
+ Planning time: 0.434 ms
+ Execution time: 512.004 ms
+(40 rows)
+
+
+================================================================
+STEP 4: create the indexes
+================================================================
+Time: 867.189 ms
+Time: 158.814 ms
+Time: 238.689 ms
+
+Index sizes (the storage cost of each index):
+         index_name         | on_table  | index_size | table_size 
+----------------------------+-----------+------------+------------
+ idx_inventory_lot          | inventory | 12 MB      | 24 MB
+ idx_lot_exp_date           | lot       | 6272 kB    | 19 MB
+ idx_transfer_location_time | transfer  | 30 MB      | 57 MB
+(3 rows)
+
+
+================================================================
+STEP 5: AFTER indexing
+================================================================
+
+---- Q1 (Report 7) - WITH idx_transfer_location_time ----
+                                                                                     QUERY PLAN                                                                                      
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=529.33..529.43 rows=39 width=132) (actual time=0.475..0.478 rows=24 loops=1)
+   Sort Key: t.transfer_time DESC, i.name
+   Sort Method: quicksort  Memory: 31kB
+   Buffers: shared hit=296
+   ->  Nested Loop  (cost=5.95..528.30 rows=39 width=132) (actual time=0.065..0.457 rows=24 loops=1)
+         Join Filter: (st.role_id = r.role_id)
+         Rows Removed by Join Filter: 23
+         Buffers: shared hit=296
+         ->  Nested Loop  (cost=5.95..525.70 rows=39 width=89) (actual time=0.056..0.424 rows=24 loops=1)
+               Join Filter: (t.staff_id = st.staff_id)
+               Rows Removed by Join Filter: 54
+               Buffers: shared hit=295
+               ->  Nested Loop  (cost=5.95..522.12 rows=39 width=77) (actual time=0.053..0.408 rows=24 loops=1)
+                     Buffers: shared hit=294
+                     ->  Seq Scan on location loc  (cost=0.00..4.50 rows=1 width=15) (actual time=0.009..0.020 rows=1 loops=1)
+                           Filter: (location_id = 37)
+                           Rows Removed by Filter: 199
+                           Buffers: shared hit=2
+                     ->  Nested Loop  (cost=5.95..517.23 rows=39 width=70) (actual time=0.041..0.382 rows=24 loops=1)
+                           Join Filter: (i.category_id = c.category_id)
+                           Rows Removed by Join Filter: 76
+                           Buffers: shared hit=292
+                           ->  Nested Loop  (cost=5.95..511.91 rows=39 width=61) (actual time=0.036..0.362 rows=24 loops=1)
+                                 Buffers: shared hit=291
+                                 ->  Nested Loop  (cost=5.68..500.39 rows=39 width=42) (actual time=0.033..0.301 rows=24 loops=1)
+                                       Buffers: shared hit=219
+                                       ->  Nested Loop  (cost=5.25..482.74 rows=39 width=31) (actual time=0.026..0.188 rows=24 loops=1)
+                                             Buffers: shared hit=123
+                                             ->  Bitmap Heap Scan on transfer t  (cost=4.83..153.09 rows=39 width=27) (actual time=0.019..0.053 rows=24 loops=1)
+                                                   Recheck Cond: ((location_id = 37) AND (transfer_time >= (CURRENT_DATE - 7)))
+                                                   Heap Blocks: exact=24
+                                                   Buffers: shared hit=27
+                                                   ->  Bitmap Index Scan on idx_transfer_location_time  (cost=0.00..4.82 rows=39 width=0) (actual time=0.013..0.013 rows=24 loops=1)
+                                                         Index Cond: ((location_id = 37) AND (transfer_time >= (CURRENT_DATE - 7)))
+                                                         Buffers: shared hit=3
+                                             ->  Index Scan using transferline_pkey on transferline tl  (cost=0.42..8.44 rows=1 width=12) (actual time=0.005..0.005 rows=1 loops=24)
+                                                   Index Cond: (transfer_id = t.transfer_id)
+                                                   Buffers: shared hit=96
+                                       ->  Index Scan using lot_pkey on lot lt  (cost=0.42..0.45 rows=1 width=19) (actual time=0.004..0.004 rows=1 loops=24)
+                                             Index Cond: (lot_id = tl.lot_id)
+                                             Buffers: shared hit=96
+                                 ->  Index Scan using item_pkey on item i  (cost=0.28..0.30 rows=1 width=27) (actual time=0.002..0.002 rows=1 loops=24)
+                                       Index Cond: (item_id = lt.item_id)
+                                       Buffers: shared hit=72
+                           ->  Materialize  (cost=0.00..1.12 rows=8 width=17) (actual time=0.000..0.000 rows=4 loops=24)
+                                 Buffers: shared hit=1
+                                 ->  Seq Scan on category c  (cost=0.00..1.08 rows=8 width=17) (actual time=0.002..0.002 rows=8 loops=1)
+                                       Buffers: shared hit=1
+               ->  Materialize  (cost=0.00..1.07 rows=5 width=20) (actual time=0.000..0.000 rows=3 loops=24)
+                     Buffers: shared hit=1
+                     ->  Seq Scan on staff st  (cost=0.00..1.05 rows=5 width=20) (actual time=0.001..0.002 rows=5 loops=1)
+                           Buffers: shared hit=1
+         ->  Materialize  (cost=0.00..1.04 rows=3 width=19) (actual time=0.000..0.000 rows=2 loops=24)
+               Buffers: shared hit=1
+               ->  Seq Scan on role r  (cost=0.00..1.03 rows=3 width=19) (actual time=0.002..0.002 rows=3 loops=1)
+                     Buffers: shared hit=1
+ Planning time: 1.088 ms
+ Execution time: 0.554 ms
+(58 rows)
+
+
+---- Q2 (next 30 days) - WITH idx_lot_exp_date ----
+                                                                             QUERY PLAN                                                                              
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Merge  (cost=11001.13..12429.70 rows=12244 width=65) (actual time=56.332..68.195 rows=15636 loops=1)
+   Workers Planned: 2
+   Workers Launched: 2
+   Buffers: shared hit=9510
+   ->  Sort  (cost=10001.11..10016.41 rows=6122 width=65) (actual time=52.915..53.224 rows=5212 loops=3)
+         Sort Key: lt.exp_date, loc.name
+         Sort Method: quicksort  Memory: 1016kB
+         Buffers: shared hit=9510
+         ->  Hash Join  (cost=2882.33..9616.04 rows=6122 width=65) (actual time=8.144..47.431 rows=5212 loops=3)
+               Hash Cond: (inv.location_id = loc.location_id)
+               Buffers: shared hit=9480
+               ->  Hash Join  (cost=2875.83..9547.21 rows=6122 width=48) (actual time=8.017..45.270 rows=5212 loops=3)
+                     Hash Cond: (lt.item_id = i.item_id)
+                     Buffers: shared hit=9390
+                     ->  Hash Join  (cost=2803.43..9458.70 rows=6122 width=33) (actual time=7.472..43.565 rows=5212 loops=3)
+                           Hash Cond: (inv.lot_id = lt.lot_id)
+                           Buffers: shared hit=9309
+                           ->  Parallel Seq Scan on inventory inv  (cost=0.00..6050.95 rows=230216 width=12) (actual time=0.008..19.784 rows=183837 loops=3)
+                                 Filter: (quantity > 0)
+                                 Rows Removed by Filter: 6176
+                                 Buffers: shared hit=3082
+                           ->  Hash  (cost=2708.68..2708.68 rows=7580 width=29) (actual time=7.416..7.417 rows=8086 loops=3)
+                                 Buckets: 8192  Batches: 1  Memory Usage: 570kB
+                                 Buffers: shared hit=6227
+                                 ->  Bitmap Heap Scan on lot lt  (cost=162.13..2708.68 rows=7580 width=29) (actual time=0.890..6.031 rows=8086 loops=3)
+                                       Recheck Cond: ((exp_date >= CURRENT_DATE) AND (exp_date <= (CURRENT_DATE + 30)))
+                                       Heap Blocks: exact=2050
+                                       Buffers: shared hit=6227
+                                       ->  Bitmap Index Scan on idx_lot_exp_date  (cost=0.00..160.23 rows=7580 width=0) (actual time=0.663..0.663 rows=8086 loops=3)
+                                             Index Cond: ((exp_date >= CURRENT_DATE) AND (exp_date <= (CURRENT_DATE + 30)))
+                                             Buffers: shared hit=77
+                     ->  Hash  (cost=47.18..47.18 rows=2018 width=23) (actual time=0.537..0.537 rows=2018 loops=3)
+                           Buckets: 2048  Batches: 1  Memory Usage: 127kB
+                           Buffers: shared hit=81
+                           ->  Seq Scan on item i  (cost=0.00..47.18 rows=2018 width=23) (actual time=0.005..0.275 rows=2018 loops=3)
+                                 Buffers: shared hit=81
+               ->  Hash  (cost=4.00..4.00 rows=200 width=15) (actual time=0.064..0.064 rows=200 loops=3)
+                     Buckets: 1024  Batches: 1  Memory Usage: 18kB
+                     Buffers: shared hit=6
+                     ->  Seq Scan on location loc  (cost=0.00..4.00 rows=200 width=15) (actual time=0.010..0.033 rows=200 loops=3)
+                           Buffers: shared hit=6
+ Planning time: 0.401 ms
+ Execution time: 68.727 ms
+(43 rows)
+
+
+---- Q3 (Report 9) - WITH idx_lot_exp_date ----
+                                                                                QUERY PLAN                                                                                
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Merge  (cost=38192.88..62483.64 rows=208192 width=97) (actual time=289.575..477.303 rows=248908 loops=1)
+   Workers Planned: 2
+   Workers Launched: 2
+   Buffers: shared hit=10738, temp read=5914 written=5903
+   ->  Sort  (cost=37192.85..37453.09 rows=104096 width=97) (actual time=281.663..310.644 rows=82969 loops=3)
+         Sort Key: lt.exp_date, loc.name
+         Sort Method: external merge  Disk: 7096kB
+         Buffers: shared hit=10738, temp read=5914 written=5903
+         ->  Hash Join  (cost=9621.44..22823.22 rows=104096 width=97) (actual time=55.247..191.343 rows=82969 loops=3)
+               Hash Cond: (inv.location_id = loc.location_id)
+               Buffers: shared hit=10708, temp read=3479 written=3461
+               ->  Hash Join  (cost=9614.94..19675.05 rows=104096 width=48) (actual time=55.119..149.834 rows=82969 loops=3)
+                     Hash Cond: (lt.item_id = i.item_id)
+                     Buffers: shared hit=10618, temp read=3479 written=3461
+                     ->  Hash Join  (cost=9542.53..19328.81 rows=104096 width=33) (actual time=54.577..133.999 rows=82969 loops=3)
+                           Hash Cond: (inv.lot_id = lt.lot_id)
+                           Buffers: shared hit=10537, temp read=3479 written=3461
+                           ->  Parallel Seq Scan on inventory inv  (cost=0.00..6050.95 rows=230216 width=12) (actual time=0.008..22.927 rows=183837 loops=3)
+                                 Filter: (quantity > 0)
+                                 Rows Removed by Filter: 6176
+                                 Buffers: shared hit=3082
+                           ->  Hash  (cost=7050.57..7050.57 rows=128877 width=29) (actual time=54.245..54.246 rows=128637 loops=3)
+                                 Buckets: 65536  Batches: 4  Memory Usage: 2518kB
+                                 Buffers: shared hit=7397, temp written=1833
+                                 ->  Bitmap Heap Scan on lot lt  (cost=2419.22..7050.57 rows=128877 width=29) (actual time=6.686..30.180 rows=128637 loops=3)
+                                       Recheck Cond: (exp_date <= (CURRENT_DATE + 30))
+                                       Heap Blocks: exact=2111
+                                       Buffers: shared hit=7397
+                                       ->  Bitmap Index Scan on idx_lot_exp_date  (cost=0.00..2387.01 rows=128877 width=0) (actual time=6.445..6.446 rows=128637 loops=3)
+                                             Index Cond: (exp_date <= (CURRENT_DATE + 30))
+                                             Buffers: shared hit=1064
+                     ->  Hash  (cost=47.18..47.18 rows=2018 width=23) (actual time=0.533..0.534 rows=2018 loops=3)
+                           Buckets: 2048  Batches: 1  Memory Usage: 127kB
+                           Buffers: shared hit=81
+                           ->  Seq Scan on item i  (cost=0.00..47.18 rows=2018 width=23) (actual time=0.006..0.270 rows=2018 loops=3)
+                                 Buffers: shared hit=81
+               ->  Hash  (cost=4.00..4.00 rows=200 width=15) (actual time=0.060..0.060 rows=200 loops=3)
+                     Buckets: 1024  Batches: 1  Memory Usage: 18kB
+                     Buffers: shared hit=6
+                     ->  Seq Scan on location loc  (cost=0.00..4.00 rows=200 width=15) (actual time=0.009..0.030 rows=200 loops=3)
+                           Buffers: shared hit=6
+ Planning time: 0.462 ms
+ Execution time: 486.613 ms
+(43 rows)
+
+
+================================================================
+STEP 6: write cost of an index
+Insert 200,000 transfers with and without idx_transfer_location_time
+================================================================
+With the index:
+Time: 4251.803 ms (00:04.252)
+Without the index:
+Time: 3555.332 ms (00:03.555)
+
+Done.

@@ -30,7 +30,7 @@ import java.util.List;
  * Editable data:
  *   - Inventory : receive new lots into a location, adjust / remove stock
  *   - Category  : add categories and add items into their categories
- *   - Staff     : add staff and change their role (privileges)
+ *   - Staff     : add staff and change their role privileges
  * The remaining tables (purchase orders, transfers, ...) record transactions
  * and are only read here.
  */
@@ -229,7 +229,7 @@ public class EmbeddedSQL {
          // Permissions:
          //   Student Assistant : insert / delete inventory, search, reports, restock, remove
          //   Medical Staff     : search, reports, restock, remove
-         //   Administrator     : everything (only role that can update records)
+         //   Administrator     : everything the only role that can update records
          boolean keepon = true;
          while(keepon) {
             boolean student = esql.isStudent();
@@ -320,7 +320,7 @@ public class EmbeddedSQL {
     * Reads the users choice given from the keyboard
     * @int
     **/
-   /** Reads one line; if the input has ended (Ctrl-D or end of a piped file), exits cleanly. */
+   /** Reads one line; if the input has ended. */
    static String readLine() throws java.io.IOException {
       String s = in.readLine();
       if (s == null) {
@@ -485,22 +485,61 @@ public class EmbeddedSQL {
    }
 
    /**
-    * Records an existing lot at a location where it is not yet stocked.
+    * Units of lot lt not accounted for: received, minus what is stocked anywhere,
+    * minus what was recorded as removed. Restocks only move units so they do not count.
+    */
+   static final String UNSTOCKED_UNITS =
+      "(lt.quantity_received " +
+      " - COALESCE((SELECT SUM(inv.quantity) FROM inventory inv WHERE inv.lot_id = lt.lot_id), 0) " +
+      " - COALESCE((SELECT SUM(tl.quantity) FROM transferline tl " +
+      "             JOIN transfer t ON t.transfer_id = tl.transfer_id " +
+      "             WHERE tl.lot_id = lt.lot_id AND t.transfer_type = 'remove'), 0))";
+
+   static int unstockedUnits(EmbeddedSQL esql, int lotId) throws SQLException {
+      return esql.queryInt("SELECT " + UNSTOCKED_UNITS + " FROM lot lt WHERE lt.lot_id = ?", lotId);
+   }
+
+   /**
+    * Records an existing lot at a location where it is not yet stocked, up to the
+    * number of its units not accounted for.
     * New lots only enter the system by receiving a purchase order (menu 12).
     */
    static void InsertInventory(EmbeddedSQL esql){
       try{
          System.out.println("\nSTOCK AN EXISTING LOT IN ANOTHER LOCATION");
-         esql.executeQuery(
-            "SELECT lt.lot_id, lt.lot_number, i.name AS item, lt.exp_date " +
-            "FROM lot lt JOIN item i ON i.item_id = lt.item_id ORDER BY lt.lot_id");
+         int rows = esql.executeQuery(
+            "SELECT lt.lot_id, lt.lot_number, i.name AS item, lt.exp_date, lt.quantity_received, " +
+            UNSTOCKED_UNITS + " AS available " +
+            "FROM lot lt JOIN item i ON i.item_id = lt.item_id " +
+            "WHERE " + UNSTOCKED_UNITS + " > 0 ORDER BY lt.lot_id");
+         if (rows == 0) {
+            System.out.println("\tEvery received unit is already stocked or used, so there is nothing to add.");
+            System.out.println("\tTo move stock to a cabinet use 'Restock' (10); new deliveries are received in menu 12.");
+            return;
+         }
          int lotId = readInt("Lot id");
+         if (esql.queryInt("SELECT COUNT(*) FROM lot WHERE lot_id = ?", lotId) == 0) {
+            System.out.println("\tNo lot with that id."); return;
+         }
+         int available = unstockedUnits(esql, lotId);
+         if (available <= 0) {
+            System.out.println("\tRefused: every unit of lot " + lotId + " is already stocked or used."); return;
+         }
          showLocations(esql);
          int locId = readInt("Location id");
-         int qty = readPositive("Quantity");
-         esql.executeUpdate(
-            "INSERT INTO inventory (location_id, lot_id, quantity) VALUES (?, ?, ?)",
-            locId, lotId, qty);
+         int qty = readPositive("Quantity (at most " + available + ")");
+
+         esql.inTransaction(() -> {
+            // Lock the lot and check again, in case someone else stocked it meanwhile.
+            esql.queryInt("SELECT lot_id FROM lot WHERE lot_id = ? FOR UPDATE", lotId);
+            int now = unstockedUnits(esql, lotId);
+            if (qty > now)
+               throw new SQLException("Refused: only " + Math.max(now, 0) + " unit(s) of lot " + lotId +
+                                      " are not already stocked or used.");
+            esql.executeUpdate(
+               "INSERT INTO inventory (location_id, lot_id, quantity) VALUES (?, ?, ?)",
+               locId, lotId, qty);
+         });
          System.out.println("\tInventory record added.");
       }catch(Exception e){
          printError(e);
@@ -1467,7 +1506,7 @@ public class EmbeddedSQL {
    }
 
    /**
-    * Saves the login in LOGIN_LOG (a trigger flags it if it is outside working hours)
+    * Saves the login in LOGIN_LOG. A trigger flags it if it is outside working hours.
     * and tells the database who is logged in, so INVENTORY_LOG can record who made each change.
     */
    void recordLogin() throws SQLException {
@@ -1564,7 +1603,7 @@ public class EmbeddedSQL {
       }
    }
 
-   /** 11. Everyone: take units out of a location (used, expired, or damaged). */
+   /** 11. Everyone: take units out of a location: used, expired, or damaged. */
    public static void RemoveItems(EmbeddedSQL esql){
       try{
          showLocations(esql);
